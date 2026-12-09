@@ -192,7 +192,7 @@ button:disabled{opacity:.4}
 const $ = id => document.getElementById(id);
 const NOTES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 // コードの種類ごとの、ルートから数えた半音の数
-const TYPES = {'':[0,4,7],'m':[0,3,7],'7':[0,4,7,10],'m7':[0,3,7,10],'M7':[0,4,7,11],'sus4':[0,5,7],'add9':[0,4,7,14],'5':[0,7,12],'dim':[0,3,6]};
+const TYPES = {'':[0,4,7],'m':[0,3,7],'7':[0,4,7,10],'m7':[0,3,7,10],'M7':[0,4,7,11],'sus4':[0,5,7],'add9':[0,4,7,14],'5':[0,7,12],'dim':[0,3,6],'dim7':[0,3,6,9]};
 // よく使う簡単なコード: [ルート, 種類]
 const COMMON = [[0,''],[2,''],[4,''],[7,''],[9,''],[9,'m'],[2,'m'],[4,'m'],[5,'']];
 // 弾きやすい形のまとまり: [ルート, 弾きにくさ]
@@ -213,6 +213,12 @@ const OPEN = {
 // 形をずらして使う型。数字はルートのフレットからの差
 const FORM6 = {'':'022100','m':'022000','7':'020100','m7':'020000','M7':'0x110x','sus4':'022200','add9':'024100','5':'022xxx','dim':'0120xx'};
 const FORM5 = {'':'x02220','m':'x02210','7':'x02020','m7':'x02010','M7':'x02120','sus4':'x02230','add9':'x02420','5':'x022xx','dim':'x0121x'};
+// dim7 の型: [形の名前, 開放弦の音, 6弦から1弦のルートからの差(null は弾かない弦)]
+const DIM7 = [
+  ['6弦ルート', 4, [0, null, -1, 0, -1, null]],
+  ['5弦ルート', 9, [null, 0, 1, -1, 1, null]],
+  ['4弦ルート', 2, [null, null, 0, 1, 0, 1]]
+];
 // 分数コードの定番の形(書き方は OPEN と同じ)
 const SLASH = {
   'C/E':'032010','C/G':'332010','C/B':'x22010','D/F#':'2x0232','D/A':'x00232','D/C':'x30232',
@@ -281,7 +287,12 @@ function shapesFor(root, type, bass){
   const parse = (text, base) => [...text].map(ch => ch === 'x' ? -1 : Number(ch) + base);
   const open = OPEN[NOTES[root] + type];
   if (open) list.push({label:'開放弦', frets:parse(open, 0)});
-  [[FORM6, 4, '6弦ルート'], [FORM5, 9, '5弦ルート']].forEach(([form, openNote, label]) => {
+  if (type === 'dim7') DIM7.forEach(([label, openNote, offsets]) => {
+    let at = (root - openNote + 12) % 12;                      // ルートのフレット
+    if (offsets.some(o => o !== null && at + o < 0)) at += 12; // 0より下になるときは1オクターブ上
+    list.push({label, frets:offsets.map(o => o === null ? -1 : at + o)});
+  });
+  else [[FORM6, 4, '6弦ルート'], [FORM5, 9, '5弦ルート']].forEach(([form, openNote, label]) => {
     const frets = parse(form[type], (root - openNote + 12) % 12);
     const pressed = frets.filter(f => f > 0);
     const wide = Math.max(...pressed) - Math.min(...pressed) > 3 ? '(指を広げる)' : '';
