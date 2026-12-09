@@ -1,0 +1,1195 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>耳コピノート</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="耳コピノート">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+/* 全体で使う色。ダークモードでは差し替える */
+:root{--bg:#f6f4ef;--card:#fff;--ink:#22201c;--sub:#6f6a60;--line:#ddd8cc;--acc:#b4521f;--soft:#f6e3d6}
+@media (prefers-color-scheme:dark){:root{--bg:#171614;--card:#22201d;--ink:#eeeae2;--sub:#a49e92;--line:#3a3731;--acc:#e8894f;--soft:#43291a}}
+body{margin:0 auto;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;padding:12px 10px 120px;max-width:480px}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:4px 10px;cursor:pointer;touch-action:manipulation}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+h1{font-size:18px;margin:0}h2{font-size:13px;color:var(--sub);margin:14px 0 6px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.hint{font-size:12px;color:var(--sub);margin:6px 0 0}
+#all{width:100%;box-sizing:border-box;margin-top:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:inherit;font:16px/1.6 system-ui,sans-serif;resize:vertical}
+.song{display:flex;gap:6px;align-items:center;margin-top:8px;padding:8px 10px;background:var(--card);border:1px solid var(--line);border-radius:10px}
+.song .open{flex:1;min-width:0;min-height:48px;padding:0;border:0;background:none;text-align:left;overflow-wrap:anywhere}
+.song b{display:block}
+.song small{display:block;font-weight:400;color:var(--sub)}
+#search{margin-top:8px;width:100%}
+header{display:flex;gap:6px;align-items:center;position:sticky;top:0;z-index:2;background:var(--bg);padding:6px 0}
+header h1{flex:1;min-width:0}
+#pager{position:fixed;left:max(24px,calc(50% - 216px));bottom:34px;display:flex;gap:6px;z-index:2}
+#pager.up{bottom:92px}
+/* スクロール操作のバーと下のパネルも、ホームバーの分だけ上げる */
+#bar,#bar:not([hidden]){padding-bottom:34px}
+.sheet:not([hidden]){padding-bottom:40px}
+#prevPage,#nextPage{min-width:48px;min-height:44px;font-size:22px;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+#artist,#search,#title{flex:1;min-width:0;min-height:40px;box-sizing:border-box;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;font:16px system-ui,sans-serif}
+</style>
+</head>
+<body>
+
+<div id="micOverlay" hidden><div class="row"><button id="micClose">閉じる</button></div></div>
+<header>
+  <h1>耳コピノート</h1>
+  <button id="tune">チューナー</button>
+  <button id="back" hidden>一覧</button>
+</header>
+<nav id="pager">
+  <button id="prevPage" aria-label="戻る">‹</button>
+  <button id="nextPage" aria-label="進む">›</button>
+</nav>
+<p class="hint" id="status">読み込み中…</p>
+
+<form id="loginView" hidden>
+  <p>Firebaseに登録したメールアドレスとパスワードでログインします。</p>
+  <input id="email" type="email" autocomplete="username" placeholder="メールアドレス" aria-label="メールアドレス" required>
+  <input id="password" type="password" autocomplete="current-password" placeholder="パスワード" aria-label="パスワード" required>
+  <button class="on" style="width:100%">ログイン</button>
+</form>
+
+<div id="listView" hidden>
+  <button id="newSong" class="on" style="width:100%">＋新しい曲を作る</button>
+  <input id="search" type="search" aria-label="曲を検索" placeholder="曲名・アーティスト名で検索">
+  <div id="songs"></div>
+  <div class="row" style="margin-top:16px"><button id="import">曲を読み込む</button><button id="export">曲を書き出す</button><button id="logout">ログアウト</button></div>
+  <input id="file" type="file" accept=".json,application/json" hidden>
+</div>
+
+<div id="songView" hidden>
+<h2 id="playTitle" style="font-size:17px;color:var(--ink)" hidden></h2>
+<p class="hint" id="playHint" hidden></p>
+<div class="row" id="recTools" hidden><button id="record">タイミングを記録</button><button id="restart">最初から</button><button id="clearRec">記録を消す</button></div>
+<div id="meta">
+  <div class="row" style="flex-wrap:nowrap"><input id="title" aria-label="曲名" placeholder="曲名"></div>
+  <div class="row" style="margin-top:6px"><input id="artist" aria-label="アーティスト名" placeholder="アーティスト名"></div>
+  <div class="row" style="margin-top:6px"><button id="findCapo">カポ位置を調べる</button></div>
+</div>
+<div class="row" style="margin-top:8px;justify-content:space-between">
+  <div class="row"><button id="capoDown" aria-label="カポを下げる">−</button><b id="capoText">カポ 0</b><button id="capoUp" aria-label="カポを上げる">＋</button></div>
+  <button id="playMode">演奏モード</button>
+</div>
+<div id="editor">
+<textarea id="all" rows="5" aria-label="歌詞" placeholder="ここに歌詞をまとめて入力・貼り付け"></textarea>
+<p class="hint">歌詞の文字(またはその上)をタップするとコードを置けます。</p>
+</div>
+<style>
+/* 横16文字ぶんを1段として、コード → 押さえ方 → 歌詞を重ねる */
+.line{margin-top:18px;border-bottom:1px solid var(--line);scroll-margin-top:60px}
+.chunk{position:relative}
+/* 行ごとのコピー・貼り付け */
+.tools{display:flex;justify-content:flex-end;gap:8px;padding:4px 0 6px}
+.tools button{min-height:36px;min-width:84px;font-size:13px}
+.cols{display:grid;grid-template-columns:repeat(16,minmax(0,1fr))}
+button.col{padding:0;min-width:0;border:0;border-radius:4px;background:none}
+button.col{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-height:34px;font-size:17px;white-space:pre}
+.chunk.has button.col{min-height:76px}
+.col.cur{background:var(--soft)}
+/* コード名と図は、歌詞の上に重ねて表示する(タップは下のマスに通す) */
+.mark{position:absolute;top:0;width:40px;text-align:left}
+button.mark{padding:0;border:0;border-radius:4px;background:none;min-height:0}
+button.mark.cur{background:var(--soft);outline:2px solid var(--acc)}
+.mark b{display:block;font-size:13px;line-height:18px;color:var(--acc);white-space:nowrap}
+.stack{display:flex;flex-direction:column}
+svg{display:block;max-width:100%;fill:var(--ink);stroke:var(--ink)}
+svg text{stroke:none;font-size:7px}
+/* 自動スクロールの操作バー */
+#bar{position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:auto;justify-content:center;background:var(--card);border-top:1px solid var(--line);padding:8px}
+#bar[hidden]{display:none}
+/* 記録中の操作バー(#bar と同じ位置に出す) */
+#recBar{position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:auto;flex-wrap:nowrap;background:var(--card);border-top:1px solid var(--line);padding:8px 12px 34px}
+#recTap{flex:1;min-height:56px;font-weight:bold}
+#recTools{margin-top:8px}
+#recTools[hidden],#recBar[hidden],#recTools button[hidden]{display:none}
+/* 今の行と、次にタップする行 */
+.line.now{background:var(--soft)}
+.line.next{outline:2px dashed var(--acc)}
+</style>
+<div id="score"></div>
+<button id="delSong" style="margin-top:24px">この曲を削除</button>
+</div>
+<div class="row" id="bar" hidden><button id="slow">遅く</button><button id="run" class="on">▶ スクロール</button><button id="fast">速く</button><span id="speedText" class="hint"></span></div>
+<div class="row" id="recBar" hidden><button id="recCancel">中止</button><button id="recBack">1つ戻す</button><button id="recTap" class="on"></button></div>
+
+<style>
+/* 画面下から出るパネル */
+.sheet{z-index:3;position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:auto;max-height:50vh;box-sizing:border-box;overflow:auto;background:var(--card);border:1px solid var(--acc);border-radius:16px 16px 0 0;padding:12px 12px 20px}
+.sheet[hidden]{display:none}
+button:disabled{opacity:.4}
+/* ログイン画面 */
+#loginView input{display:block;box-sizing:border-box;width:100%;margin:8px 0;padding:10px;font:inherit;font-size:16px;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px}
+/* マイク式チューナーを画面いっぱいに重ねる */
+#micOverlay{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;background:var(--bg)}
+#micOverlay[hidden],#loginView[hidden]{display:none}
+#micOverlay .row{justify-content:flex-end;padding:8px 12px}
+#micOverlay iframe{flex:1;width:100%;border:0}
+/* 6本の弦のボタン */
+.strings{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.strings button{min-height:60px;font-size:20px;font-weight:bold}
+.strings small{display:block;font-size:11px;font-weight:normal}
+.head{justify-content:space-between;position:sticky;top:-12px;background:var(--card);padding:6px 0;z-index:1}
+</style>
+
+<div class="sheet" id="chordSheet" hidden>
+  <div class="row head"><b id="picked"></b><div class="row"><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div></div>
+  <p class="hint" id="capoNote"></p>
+  <div id="usedBox"><h2>この曲で使ったコード</h2><div class="row" id="used"></div></div>
+  <h2>押さえ方(タップで選ぶ)</h2><div class="row" id="shapes"></div>
+  <h2>よく使うコード(タップで鳴る)</h2><div class="row" id="diatonic"></div>
+  <h2>種類を変えて聴き比べる</h2><div class="row" id="types"></div>
+  <h2>分数コード(一番低い音を変える)</h2><div class="row" id="basses"></div>
+  <h2>ほかのルート音</h2><div class="row" id="roots"></div>
+</div>
+
+<div class="sheet" id="tuneSheet" hidden>
+  <div class="row head"><b>チューナー</b><button data-close>閉じる</button></div>
+  <button id="micTune" class="on" style="width:100%;margin-top:8px">マイクで合わせる</button>
+  <h2>チューニングの種類</h2><div class="row" id="tunings"></div>
+  <h2>弦を選ぶと音が鳴り続けます(もう一度で止まります)</h2><div class="strings" id="strings"></div>
+  <p class="hint">カポを外して合わせてください。基準は A=440Hz です。音が出ない場合は、消音モードと音量を確認してください。</p>
+</div>
+
+<div class="sheet" id="keySheet" hidden>
+  <div class="row head"><b>カポ位置を調べる</b><button data-close>閉じる</button></div>
+  <h2>1. 曲を流して、一番落ち着く音を選ぶ</h2><div class="row" id="notes"></div>
+  <h2>2. 曲の雰囲気に合うほうを選ぶ</h2>
+  <div class="row"><button id="maj">明るい</button><button id="min">暗い</button></div>
+  <h2>おすすめのカポ位置(タップで設定)</h2><div class="row" id="suggest"></div>
+  <p class="hint">音が出ない場合は、本体の消音モードと音量を確認してください。</p>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const NOTES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+// コードの種類ごとの、ルートから数えた半音の数
+const TYPES = {'':[0,4,7],'m':[0,3,7],'7':[0,4,7,10],'m7':[0,3,7,10],'M7':[0,4,7,11],'sus4':[0,5,7],'add9':[0,4,7,14],'5':[0,7,12],'dim':[0,3,6]};
+// よく使う簡単なコード: [ルート, 種類]
+const COMMON = [[0,''],[2,''],[4,''],[7,''],[9,''],[9,'m'],[2,'m'],[4,'m'],[5,'']];
+// 弾きやすい形のまとまり: [ルート, 弾きにくさ]
+const FAMILIES = {major:[[0,0],[7,0],[2,1],[9,2],[4,2]], minor:[[9,0],[4,0],[2,2]]};
+
+/* ---------- 押さえ方 ---------- */
+// 開放弦を使う定番の形。6弦から1弦の順で、x は弾かない弦
+const OPEN = {
+  'C':'x32010','C7':'x32310','CM7':'x32000','Cadd9':'x32030',
+  'D':'xx0232','Dm':'xx0231','D7':'xx0212','Dm7':'xx0211','DM7':'xx0222','Dsus4':'xx0233',
+  'E':'022100','Em':'022000','E7':'020100','Em7':'020000','EM7':'021100','Esus4':'022200','Eadd9':'022102',
+  'FM7':'xx3210',
+  'G':'320003','G7':'320001','GM7':'320002','Gsus4':'3x0013','Gadd9':'3x0203',
+  'A':'x02220','Am':'x02210','A7':'x02020','Am7':'x02010','AM7':'x02120','Asus4':'x02230','Aadd9':'x02420',
+  'B7':'x21202','Bm7':'x20202',
+  'D5':'xx023x','E5':'022xxx','A5':'x022xx'
+};
+// 形をずらして使う型。数字はルートのフレットからの差
+const FORM6 = {'':'022100','m':'022000','7':'020100','m7':'020000','M7':'0x110x','sus4':'022200','add9':'024100','5':'022xxx','dim':'0120xx'};
+const FORM5 = {'':'x02220','m':'x02210','7':'x02020','m7':'x02010','M7':'x02120','sus4':'x02230','add9':'x02420','5':'x022xx','dim':'x0121x'};
+// 分数コードの定番の形(書き方は OPEN と同じ)
+const SLASH = {
+  'C/E':'032010','C/G':'332010','C/B':'x22010','D/F#':'2x0232','D/A':'x00232','D/C':'x30232',
+  'Em/D':'xx0000','Em/B':'x22000','E/G#':'4x2400','F/A':'x03211','F/C':'x33211','F/G':'3x3211',
+  'G/B':'x20003','G/D':'xx0003','G/F#':'2x0003','Am/G':'302210','Am/E':'002210','Am/C':'x32210',
+  'A/C#':'x42220','B7/F#':'2x1202'
+};
+// コード名。bass(一番低い音)があれば分数コードにする
+const nameOf = c => NOTES[c.root] + c.type + (c.bass === undefined ? '' : '/' + NOTES[c.bass]);
+// 分数コードの押さえ方の候補を返す
+function slashShapes(root, type, bass){
+  const TUNING = [4,9,2,7,11,4];                       // 6弦から1弦の開放弦の音
+  const tones = TYPES[type].map(n => (root + n) % 12); // コードに含まれる音
+  // 5度の音は省いてもコードらしさが残るので、それ以外がそろっているかを見る
+  const needed = tones.filter(t => t !== (root + 7) % 12 || type === '5');
+  const span = frets => { const p = frets.filter(f => f > 0); return p.length ? Math.max(...p) - Math.min(...p) : 0; };
+  // 指が足りるか(一番低いフレットは人差し指でまとめて押さえられる)
+  const fingers = frets => {
+    const p = frets.filter(f => f > 0), low = Math.min(...p);
+    return p.filter(f => f > low).length + (p.length ? 1 : 0);
+  };
+  // s弦に置いた低音より、ほかの弦の音がすべて高いか
+  const MIDI = [40,45,50,55,59,64];                    // 開放弦の高さ
+  const lowest = (frets, s) => frets.every((v, i) => i === s || v < 0 || MIDI[i] + v > MIDI[s] + frets[s]);
+  const list = [], seen = new Set();
+  const add = (label, frets) => {
+    if (seen.has(frets.join())) return;
+    seen.add(frets.join()); list.push({label, frets});
+  };
+  const text = SLASH[nameOf({root, type, bass})];
+  if (text) add(text.includes('0') ? '開放弦' : '定番の形', [...text].map(ch => ch === 'x' ? -1 : Number(ch)));
+  // 普通のコードの形をもとに、6弦か5弦を一番低い音にする
+  const made = [];
+  shapesFor(root, type).forEach(base => [0, 1].forEach(s => {
+    const f = (bass - TUNING[s] + 12) % 12;
+    [false, true].forEach(mute => {                    // mute: 6弦ベースのとき5弦を鳴らさない形
+      if (mute && s !== 0) return;
+      const frets = base.frets.map((v, i) => i < s ? -1 : i === s ? f : mute && i === 1 ? -1 : v);
+      const sounds = frets.map((v, i) => v < 0 ? null : (TUNING[i] + v) % 12);
+      if (lowest(frets, s) && needed.every(t => sounds.includes(t)) && span(frets) <= 3 && fingers(frets) <= 4)
+        made.push({label:(6 - s) + '弦ベース', frets});
+    });
+  }));
+  made.sort((a, b) => Math.max(...a.frets) - Math.max(...b.frets)).slice(0, 3)
+    .forEach(m => add(m.label, m.frets));
+  // 形が1つも作れないときは、低い音の近くでコードの音を拾う
+  if (!list.length) {
+    const s = (bass - 4 + 12) % 12 <= (bass - 9 + 12) % 12 ? 0 : 1;
+    const f = (bass - TUNING[s] + 12) % 12, near = [0, f || 1, f + 1, f + 2];
+    add((6 - s) + '弦ベース', TUNING.map((open, i) => {
+      if (i < s) return -1;
+      if (i === s) return f;
+      const hit = near.find(v => tones.includes((open + v) % 12) && MIDI[i] + v > MIDI[s] + f);
+      return hit === undefined ? -1 : hit;
+    }));
+  }
+  // 同じ名前の形には番号を付けて、保存したときに区別できるようにする
+  const count = {};
+  list.forEach(x => { count[x.label] = (count[x.label] || 0) + 1; if (count[x.label] > 1) x.label += count[x.label]; });
+  return list;
+}
+// コードの押さえ方の候補を返す。各候補は6要素の配列(-1 は弾かない弦)
+function shapesFor(root, type, bass){
+  if (bass !== undefined) return slashShapes(root, type, bass);
+  const list = [];
+  const parse = (text, base) => [...text].map(ch => ch === 'x' ? -1 : Number(ch) + base);
+  const open = OPEN[NOTES[root] + type];
+  if (open) list.push({label:'開放弦', frets:parse(open, 0)});
+  [[FORM6, 4, '6弦ルート'], [FORM5, 9, '5弦ルート']].forEach(([form, openNote, label]) => {
+    const frets = parse(form[type], (root - openNote + 12) % 12);
+    const pressed = frets.filter(f => f > 0);
+    const wide = Math.max(...pressed) - Math.min(...pressed) > 3 ? '(指を広げる)' : '';
+    if (!list.some(s => s.frets.join() === frets.join())) list.push({label: label + wide, frets});
+  });
+  // 開放弦の形を最優先し、残りは低いフレット順に並べる
+  const top = s => s.label === '開放弦' ? 0 : Math.max(...s.frets);
+  return list.sort((a, b) => top(a) - top(b));
+}
+// 押さえ方の図を SVG で描く(横線が弦で上が1弦、左がナット)
+function diagram(frets, size){
+  const pressed = frets.filter(f => f > 0);
+  const base = Math.max(...pressed) <= 4 ? 1 : Math.min(...pressed);  // 図の一番左のフレット
+  const x = col => 10 + col * 8.5, y = s => 4 + (5 - s) * 6;           // s=0 が6弦
+  let svg = `<svg viewBox="0 0 46 44" width="${size}" aria-hidden="true">`;
+  for (let s = 0; s < 6; s++) svg += `<line x1="${x(0)}" y1="${y(s)}" x2="${x(4)}" y2="${y(s)}" stroke-width=".6"/>`;
+  for (let c = 0; c <= 4; c++) svg += `<line x1="${x(c)}" y1="${y(5)}" x2="${x(c)}" y2="${y(0)}" stroke-width="${c === 0 && base === 1 ? 2 : .6}"/>`;
+  frets.forEach((f, s) => {
+    if (f < 0) svg += `<text x="4" y="${y(s) + 2.5}" text-anchor="middle">×</text>`;
+    else if (f === 0) svg += `<circle cx="4" cy="${y(s)}" r="1.8" fill="none" stroke-width=".8"/>`;
+    else svg += `<circle cx="${x(f - base) + 4.25}" cy="${y(s)}" r="2.7" stroke="none"/>`;
+  });
+  if (base > 1) svg += `<text x="${x(0) + 4.25}" y="42" text-anchor="middle">${base}</text>`;
+  return svg + '</svg>';
+}
+
+/* ---------- 曲のデータ ---------- */
+// chords は {文字の位置: {root, type, label, bass(分数コードのときだけ)}}。root は押さえる形のコード(カポで変わらない)
+const WIDTH = 16;                              // 1段に並べる文字数
+const newLine = (lyric = '') => ({chords:{}, lyric});
+const song = [newLine()];                       // 開いている曲の行
+
+let key = {root:7, mode:'major'};              // 現在のキー(初期値はG)
+let capo = 0;                                  // カポの位置
+let li = 0, pos = 0;                           // 編集中の行と、文字の位置
+let draft = {root:7, type:'', shape:0};        // 選びかけのコード
+let playing = false;                           // 演奏モードかどうか
+
+// 保存した形の名前に合う押さえ方を返す(なければ先頭)
+function shapeOf(c){
+  const list = shapesFor(c.root, c.type, c.bass);
+  return list.find(x => x.label === c.label) || list[0];
+}
+
+// ボタンを1つ作る小さな関数
+function button(text, onClick, cls){
+  const b = document.createElement('button');
+  b.textContent = text; b.onclick = onClick;
+  if (cls) b.className = cls;
+  return b;
+}
+
+/* ---------- 音を鳴らす ---------- */
+let ctx;
+function play(midiList){
+  try{
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    ctx.resume();
+    midiList.forEach((m, i) => {
+      const t = ctx.currentTime + i * 0.03;              // 少しずらしてストローク風に
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = 440 * 2 ** ((m - 69) / 12);  // MIDI番号を周波数に変換
+      gain.gain.setValueAtTime(0.18, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 1.6); // だんだん消える
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t); osc.stop(t + 1.7);
+    });
+  }catch(e){ /* 音が使えない環境では何もしない */ }
+}
+// コードの構成音(低いルート音を足して聞き取りやすくする)
+const chordMidi = (root, type, bass = root) => [36 + bass, ...TYPES[type].map(n => 48 + root + n)];
+// 押さえる形のコードを、カポを付けた高さで鳴らす
+const shapeMidi = (root, type, bass) => chordMidi(root, type, bass).map(m => m + capo);
+
+/* ---------- 譜面の表示 ---------- */
+// 指定したパネルだけを開く
+function show(id){
+  ['chordSheet','keySheet','tuneSheet'].forEach(x => $(x).hidden = x !== id);
+  if (id !== 'tuneSheet') stopTone();
+  fitPadding();
+}
+function fitPadding(){
+  const open = document.querySelector('.sheet:not([hidden])');
+  document.body.style.paddingBottom = open ? open.offsetHeight + 40 + 'px' : '';
+}
+/* ---------- 折り返し位置の計算 ---------- */
+const measure = document.createElement('canvas').getContext('2d');
+// コード1つ分の幅を「何文字分か」で返す(図は40px。長いコード名はそれより広い)
+function markWidth(c, cell){
+  measure.font = 'bold 13px ' + getComputedStyle(document.body).fontFamily;
+  return (Math.max(40, measure.measureText(nameOf(c)).width) + 6) / cell;
+}
+// start から end の手前までを1段にしたときの、コードの左位置を返す(入らなければ null)
+function placeMarks(line, start, end, cell){
+  const list = Object.keys(line.chords).map(Number).filter(i => i >= start && i < end)
+    .sort((a, b) => a - b).map(i => ({i, w:markWidth(line.chords[i], cell)}));
+  let right = 0;                                       // 左から順に、重ならないように置く
+  list.forEach(m => { m.x = Math.max(m.i - start, right); right = m.x + m.w; });
+  let limit = WIDTH;                                   // 右端を越えた分は左へ詰める
+  for (let k = list.length - 1; k >= 0; k--){
+    list[k].x = Math.min(list[k].x, limit - list[k].w); limit = list[k].x;
+  }
+  // 画面の外に出るか、自分の文字から2文字より左へ離れるなら入らない
+  return list.every(m => m.x >= -0.01 && m.i - start - m.x <= 2) ? list : null;
+}
+// 単語の切れ目の位置を返す(助詞などは前の言葉から離さない)
+function wordBreaks(chars){
+  const found = new Set();
+  if (!window.Intl?.Segmenter) return found;           // 使えない端末では何もしない
+  const tail = /^(を|は|が|に|で|と|も|の|へ|や|ね|よ|な|わ|か|さ|ぞ|て|た|だ|ら|り|る|れ|ば|し|ん|っ|から|まで|より|だけ|ても|でも|けど|のに|ので|って|たい|ない|ます|です|した|して|ている|いる|ある|なら|ほど|ずに|ちゃ|じゃ|[、。！？!?…ー〜」』）)ぁぃぅぇぉゃゅょっ]+)$/;
+  let at = 0;
+  for (const {segment} of new Intl.Segmenter('ja', {granularity:'word'}).segment(chars.join(''))){
+    if (at && !tail.test(segment)) found.add(at);
+    at += [...segment].length;
+  }
+  return found;
+}
+// 1行を段に分けて [{start, end, marks}] を返す
+function splitLine(line, cell){
+  const chars = [...line.lyric];
+  const total = Math.max(chars.length, ...Object.keys(line.chords).map(i => Number(i) + 1), 1);
+  const words = wordBreaks(chars), rows = [];
+  let start = 0;
+  while (start < total){
+    // 残りが全部入るなら、そのまま1段
+    const all = total - start <= WIDTH && placeMarks(line, start, total, cell);
+    if (all) { rows.push({start, end:total, marks:all}); break; }
+    let limit = start + 1;                             // この段に入る一番長い位置
+    while (limit < Math.min(start + WIDTH, total - 1) && placeMarks(line, start, limit + 1, cell)) limit++;
+    // 後ろから探して、条件に合う最初の位置で切る(短すぎる段は作らない)
+    const pick = ok => { for (let b = limit; b >= start + 3; b--) if (ok(b)) return b; return 0; };
+    const space = b => /\s/.test(chars[b - 1] || '') || /\s/.test(chars[b] || '');
+    // 漢字やカタカナの言葉が始まる所は自然に切れる(段が短くなりすぎない範囲で優先)
+    const hard = /[\p{Script=Han}\p{Script=Katakana}ー]/u;
+    const fresh = b => b >= limit - 7 && hard.test(chars[b] || '') && !hard.test(chars[b - 1] || '');
+    const end = pick(space) || pick(fresh) || pick(b => words.has(b)) || limit;
+    rows.push({start, end, marks:placeMarks(line, start, end, cell) || []});
+    start = end;
+    while (/\s/.test(chars[start] || '') && !line.chords[start]) start++;   // 段の頭の空白は飛ばす
+  }
+  return rows;
+}
+function lineElement(line, n){
+  const box = document.createElement('div');
+  box.className = 'line';
+  const chars = [...line.lyric];
+  const width = $('score').clientWidth || Math.min(innerWidth, 480) - 20;
+  const rows = splitLine(line, width / WIDTH);
+  for (const {start, end:stopAt, marks:places} of rows){   // 長い行は折り返す
+    const chunk = document.createElement('div'); chunk.className = 'chunk';
+    const marks = [];
+    for (const {i, x} of places){
+      const c = line.chords[i];
+      const active = !$('chordSheet').hidden && n === li && i === pos;
+      const mark = button('', () => { if (!playing) openChord(n, i); }, 'mark' + (active ? ' cur' : ''));
+      mark.dataset.keep = '1';                     // タップしたら、この位置の編集に切り替える
+      mark.setAttribute('aria-label', `${n + 1}行目 ${i + 1}文字目のコードを編集`);
+      const name = document.createElement('b'); name.textContent = nameOf(c);
+      mark.append(name);
+      mark.insertAdjacentHTML('beforeend', diagram(shapeOf(c).frets, 40));
+      mark.style.left = x * 100 / WIDTH + '%';
+      marks.push(mark);
+    }
+    if (marks.length) chunk.classList.add('has');
+    // 文字のマス。上の余白も含めてタップできる
+    const cols = document.createElement('div'); cols.className = 'cols';
+    const isLast = stopAt === rows[rows.length - 1].end;
+    for (let i = start; i < start + WIDTH; i++){
+      // 次の段へ送った文字の場所は、押せない空きにする(最後の段の余白はコードを置ける)
+      if (!isLast && i >= stopAt) {
+        const gap = button('', null, 'col'); gap.disabled = true; gap.setAttribute('aria-hidden', 'true');
+        cols.append(gap); continue;
+      }
+      const here = !$('chordSheet').hidden && n === li && i === pos;
+      const b = button(chars[i] || '', () => { if (!playing) openChord(n, i); }, 'col' + (here ? ' cur' : ''));
+      b.setAttribute('aria-label', `${n + 1}行目 ${i + 1}文字目 ${chars[i] || '空き'}`);
+      if (chars[i]?.trim()) b.dataset.keep = '1';   // 歌詞の文字は、編集位置の切り替えに使う
+      cols.append(b);
+    }
+    // 上から コード・押さえ方 → ストローク → 歌詞 の順にする
+    if (marks.length) {
+      const space = document.createElement('div'); space.style.height = '62px';
+      chunk.append(space);
+      cols.querySelectorAll('button').forEach(b => b.style.minHeight = '30px');
+    }
+    chunk.append(cols, ...marks);
+    box.append(chunk);
+  }
+  if (!playing) {                                  // 演奏モードでは出さない
+    const tools = lineTools(line, n);
+    if (tools) box.append(tools);
+  }
+  return box;
+}
+let drawnWidth = 0;
+addEventListener('resize', () => { if (!$('songView').hidden && $('score').clientWidth !== drawnWidth) draw(); });
+function draw(){ drawnWidth = $('score').clientWidth;
+  $('score').replaceChildren(...song.map(lineElement)); touch(); }
+// 編集中の行がパネルに隠れないように、画面の上のほうへ寄せる
+function reveal(){ $('score').children[li]?.scrollIntoView({block:'start'}); }
+
+/* ---------- 歌詞の入力 ---------- */
+const stash = new Map();   // 消えた行のコードなどを、歌詞を手がかりに覚えておく
+const hasData = l => Object.keys(l.chords).length;
+// 行の歌詞が書き換わったとき、コードを同じ文字に付いたままにする
+function retext(line, text){
+  const a = [...line.lyric], b = [...text];
+  let tail = 0;            // 末尾で一致している文字数
+  while (tail < a.length && tail < b.length && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  let head = 0;            // 先頭で一致している文字数
+  while (head < a.length - tail && head < b.length - tail && a[head] === b[head]) head++;
+  const chords = {};
+  Object.entries(line.chords).forEach(([k, c]) => {
+    let i = Number(k);
+    if (i >= a.length - tail && a.length) i += b.length - a.length;  // 後ろ側は増減ぶん動かす
+    chords[Math.max(0, i)] = c;
+  });
+  return {...line, chords, lyric:text};      // 記録した時刻なども引き継ぐ
+}
+// 歌詞欄の内容に合わせて行を作り直す。変わっていない行はそのまま保つ
+function syncLyrics(){
+  const texts = $('all').value.split('\n');
+  let head = 0, tail = 0;
+  while (head < song.length && head < texts.length && song[head].lyric === texts[head]) head++;
+  while (tail < song.length - head && tail < texts.length - head &&
+         song[song.length - 1 - tail].lyric === texts[texts.length - 1 - tail]) tail++;
+  const old = song.slice(head, song.length - tail);
+  const middle = texts.slice(head, texts.length - tail).map((t, i) => retext(old[i] || stash.get(t) || newLine(t), t));
+  old.slice(middle.length).forEach(l => { if (l.lyric && hasData(l)) stash.set(l.lyric, l); });
+  song.splice(head, old.length, ...middle);
+  draw();
+}
+$('all').oninput = syncLyrics;
+$('all').onfocus = () => { show(''); draw(); };
+
+/* ---------- コードの入力 ---------- */
+let original;                       // 編集を始める前のコード(元に戻す用)
+/* ---------- 行のコピー・貼り付け ---------- */
+let copied = null;                 // コピーした行 {line, chords, length}
+let pasted = null;                 // 直前の貼り付け {line, before}(取り消し用)
+// コードの並びを、長さの違う行にも合うように位置を割り振り直す
+function fitChords(from, length){
+  const result = {};
+  const scale = from.length && length ? length / from.length : 1;
+  Object.keys(from.chords).map(Number).sort((a, b) => a - b).forEach(i => {
+    let to = Math.floor(i * scale);
+    while (result[to]) to++;                       // 重なったら1文字後ろへ
+    result[to] = {...from.chords[i]};
+  });
+  return result;
+}
+// 行の下に出すボタンを作る(出すものがなければ null)
+function lineTools(line, n){
+  const list = [];
+  const add = (text, label, onClick, cls) => {
+    const b = button(text, onClick, cls);
+    b.setAttribute('aria-label', `${n + 1}行目を${label}`);
+    list.push(b);
+  };
+  const source = copied?.line === line;
+  if (pasted?.line === line) add('取り消す', '貼り付け前に戻す', () => {
+    line.chords = pasted.before; pasted = null; draw();
+  });
+  if (hasData(line)) add(source ? 'コピー中' : 'コピー', source ? 'コピー解除' : 'コピー', () => {
+    // もう一度押すと、コピーをやめる
+    copied = source ? null : {line, chords:structuredClone(line.chords), length:[...line.lyric].length};
+    draw();
+  }, source ? 'on' : '');
+  // 空行(段落の区切り)には、歌詞のない行をコピーしたときだけ出す
+  const blank = !line.lyric.trim() && !hasData(line);
+  if (copied && !source && (!blank || !copied.length)) add('貼り付け', '貼り付け', () => {
+    pasted = {line, before:line.chords};
+    line.chords = fitChords(copied, [...line.lyric].length);
+    draw();
+  });
+  if (!list.length) return null;
+  const box = document.createElement('div'); box.className = 'tools';
+  box.append(...list);
+  return box;
+}
+
+function draftOf(c){
+  const shape = shapesFor(c.root, c.type, c.bass).findIndex(x => x.label === c.label);
+  return {root:c.root, type:c.type, bass:c.bass, shape:Math.max(0, shape)};
+}
+function openChord(n, i){
+  // 同じ位置を開き直したときは、元の内容を覚えたままにする
+  if ($('chordSheet').hidden || n !== li || i !== pos) original = song[n].chords[i];
+  li = n; pos = i;
+  // 入力済みの位置なら、そのコードと押さえ方を選んだ状態で開く
+  const c = song[n].chords[i];
+  if (c) draft = draftOf(c);
+  show('chordSheet'); drawChordSheet(); fitPadding(); draw(); reveal();
+}
+function choose(root, type, bass){
+  draft = {root, type, bass, shape:0};
+  play(shapeMidi(root, type, bass));
+  apply();
+}
+// 選んでいるコードを、すぐ譜面に書き込む
+function apply(){
+  const label = shapesFor(draft.root, draft.type, draft.bass)[draft.shape].label;
+  const chord = {root:draft.root, type:draft.type, label};
+  if (draft.bass !== undefined) chord.bass = draft.bass;   // 普通のコードには付けない
+  song[li].chords[pos] = chord;
+  pasted = null;
+  drawChordSheet(); draw();
+}
+// 曲の中で使っているコードを、重複なしで集める
+function usedChords(){
+  const found = new Map();
+  song.forEach(l => Object.values(l.chords).forEach(c => found.set(nameOf(c) + c.label, c)));
+  return [...found.values()];
+}
+function drawChordSheet(){
+  const list = usedChords(), now = song[li].chords[pos];
+  $('usedBox').hidden = !list.length;
+  $('used').replaceChildren(...list.map(c => {
+    // 同じコードで形が違う場合は、形の名前も表示する
+    const twin = list.filter(x => nameOf(x) === nameOf(c)).length > 1;
+    const same = now && nameOf(now) === nameOf(c) && now.label === c.label;
+    return button(nameOf(c) + (twin ? ` (${c.label})` : ''), () => {
+      draft = draftOf(c);
+      play(shapeMidi(c.root, c.type, c.bass));
+      apply();
+    }, same ? 'on' : '');
+  }));
+  $('undo').disabled = JSON.stringify(now) === JSON.stringify(original);
+  $('picked').textContent = '選択中: ' + nameOf(draft);
+  $('capoNote').textContent = capo ? `カポ${capo}: コード名は押さえる形です。実際には ${nameOf({root:(draft.root + capo) % 12, type:draft.type, bass:draft.bass === undefined ? undefined : (draft.bass + capo) % 12})} の高さで鳴ります。` : '';
+  $('shapes').replaceChildren(...shapesFor(draft.root, draft.type, draft.bass).map((s, i) => {
+    const b = button('', () => { draft.shape = i; apply(); }, i === draft.shape ? 'on' : '');
+    // 選択中は背景に色が付くので、図は白にする
+    b.innerHTML = diagram(s.frets, 64) + `<small>${s.label}</small>`;
+    if (i === draft.shape) b.querySelector('svg').style.cssText = 'fill:#fff;stroke:#fff';
+    return b;
+  }));
+  $('diatonic').replaceChildren(...COMMON.map(([root, t]) =>
+    button(NOTES[root] + t, () => choose(root, t), draft.bass === undefined && root === draft.root && t === draft.type ? 'on' : '')));
+  $('types').replaceChildren(...Object.keys(TYPES).map(t => button(NOTES[draft.root] + t, () => choose(draft.root, t), t === draft.type ? 'on' : '')));
+  // 分数コード: 一番低い音を選ぶ(ルートと同じ音は「なし」と同じなので出さない)
+  $('basses').replaceChildren(
+    button('なし', () => choose(draft.root, draft.type), draft.bass === undefined ? 'on' : ''),
+    ...NOTES.map((n, r) => r === draft.root ? '' :
+      button('/' + n, () => choose(draft.root, draft.type, r), r === draft.bass ? 'on' : '')));
+  $('roots').replaceChildren(...NOTES.map((n, r) => button(n, () => choose(r, draft.type), r === draft.root ? 'on' : '')));
+}
+// 消した後も元に戻せるように、パネルは開いたままにする
+$('del').onclick = () => { delete song[li].chords[pos]; pasted = null; drawChordSheet(); draw(); };
+$('undo').onclick = () => {
+  pasted = null;
+  if (original) song[li].chords[pos] = original; else delete song[li].chords[pos];
+  if (original) draft = draftOf(original);
+  drawChordSheet(); draw();
+};
+
+/* ---------- チューナー ---------- */
+// 6弦から1弦の順の MIDI 番号
+const TUNINGS = {'標準':[40,45,50,55,59,64], '半音下げ':[39,44,49,54,58,63], 'ドロップD':[38,45,50,55,59,64]};
+let tuning = '標準';
+let ringing = -1, toneTimer = null, voices = [];   // 鳴らしている弦、繰り返し用、発音中の音
+// 弦をはじいたような音を1回鳴らす。低い弦もスマホで聞こえるように倍音を重ねる
+function pluck(midi){
+  try{
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    ctx.resume();
+    const t = ctx.currentTime, base = 440 * 2 ** ((midi - 69) / 12);
+    [0.22, 0.14, 0.08, 0.04].forEach((volume, i) => {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.frequency.value = base * (i + 1);        // 周波数は正確なまま(sin波)
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(volume, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 2.4 - i * 0.4);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t); osc.stop(t + 2.5);
+      voices.push(osc);
+      osc.onended = () => voices = voices.filter(v => v !== osc);
+    });
+  }catch(e){ /* 音が使えない環境では何もしない */ }
+}
+function stopTone(){
+  clearInterval(toneTimer); toneTimer = null;
+  voices.forEach(v => { try { v.stop(); } catch (e) {} });
+  voices = [];
+  if (ringing >= 0) { ringing = -1; drawTuner(); }
+}
+function ring(i){
+  const same = ringing === i;
+  stopTone();
+  if (same) return;                                // 同じ弦をもう一度押したら止める
+  ringing = i;
+  pluck(TUNINGS[tuning][i]);
+  toneTimer = setInterval(() => pluck(TUNINGS[tuning][i]), 2200);
+  drawTuner();
+}
+function drawTuner(){
+  $('tunings').replaceChildren(...Object.keys(TUNINGS).map(name =>
+    button(name, () => { stopTone(); tuning = name; drawTuner(); }, name === tuning ? 'on' : '')));
+  const FLAT = ['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'];   // 半音下げは♭で表す
+  $('strings').replaceChildren(...TUNINGS[tuning].map((m, i) => {
+    const b = button(FLAT[m % 12], () => ring(i), ringing === i ? 'on' : '');
+    const small = document.createElement('small'); small.textContent = (6 - i) + '弦';
+    b.prepend(small);
+    return b;
+  }));
+}
+$('tune').onclick = () => { drawTuner(); show('tuneSheet'); fitPadding(); };
+// 別のアプリに移ったら音を止める
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopTone(); });
+
+/* ---------- カポ位置を調べる ---------- */
+let chosen = false;                 // この画面で音を選んだかどうか
+// 選んだ高さの曲を、弾きやすい形で弾けるカポ位置を3つまで返す
+function capoIdeas(){
+  return FAMILIES[key.mode]
+    .map(([root, hard]) => ({root, capo:(key.root - root + 12) % 12, hard}))
+    .filter(x => x.capo <= 7)                         // 高すぎる位置は除く
+    .sort((a, b) => (a.capo + a.hard) - (b.capo + b.hard))
+    .slice(0, 3);
+}
+function drawKey(){
+  $('notes').replaceChildren(...NOTES.map((n, r) => button(n, () => { key.root = r; chosen = true; play([48 + r, 60 + r]); drawKey(); }, chosen && r === key.root ? 'on' : '')));
+  $('maj').className = key.mode === 'major' ? 'on' : '';
+  $('min').className = key.mode === 'minor' ? 'on' : '';
+  const tail = key.mode === 'minor' ? 'm' : '';
+  $('suggest').replaceChildren(...(chosen ? capoIdeas().map(x =>
+    button(`カポ${x.capo}で ${NOTES[x.root]}${tail} の形`, () => { setCapo(x.capo); status(`カポ${x.capo}にしました`); })) : []));
+  if (!chosen) $('suggest').textContent = '先に1の音を選んでください。';
+  touch();
+}
+function setMode(mode){
+  key.mode = mode;
+  play(chordMidi(key.root, mode === 'major' ? '' : 'm'));
+  drawKey();
+}
+$('maj').onclick = () => setMode('major');
+$('min').onclick = () => setMode('minor');
+$('findCapo').onclick = () => { chosen = false; drawKey(); show('keySheet'); fitPadding(); draw(); };
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { show(''); draw(); });
+
+/* ---------- カポ ---------- */
+function setCapo(v){
+  capo = Math.min(9, Math.max(0, v));
+  $('capoText').textContent = 'カポ ' + capo;
+  show(''); draw();
+}
+$('capoDown').onclick = () => setCapo(capo - 1);
+$('capoUp').onclick = () => setCapo(capo + 1);
+
+/* ---------- 演奏モードと自動スクロール ---------- */
+let speed = 20, frame = null, last = 0, carry = 0;   // speed は1秒に進むピクセル数
+let rate = 100;                 // 記録どおりに再生するときの速さ(%)
+let elapsed = 0, current = -1;  // 曲の中の現在時刻(ミリ秒)と、強調している行
+let rec = null;                 // 記録中の状態 {lines:行番号の一覧, start, times}
+
+// 記録の対象になる行(歌詞かコードがある行)の番号
+const targets = () => song.map((l, n) => l.lyric.trim() || hasData(l) ? n : -1).filter(n => n >= 0);
+const hasRecord = () => song.some(l => l.at !== undefined);
+// 全部の対象行に順番どおりの時刻があれば [行番号, 時刻] の一覧、なければ null
+function timeline(){
+  const list = targets().map(n => [n, song[n].at]);
+  const ok = list.length && list.every(([, at], i) => at !== undefined && (!i || at > list[i - 1][1]));
+  return ok ? list : null;
+}
+// 指定した行を強調して、画面の上から3割あたりに寄せる
+function mark(now, next){
+  [...$('score').children].forEach((el, n) => {
+    el.classList.toggle('now', n === now);
+    el.classList.toggle('next', n === next);
+  });
+  const el = $('score').children[now ?? next];
+  if (el) window.scrollTo({top:scrollY + el.getBoundingClientRect().top - innerHeight * 0.3, behavior:'smooth'});
+}
+// 演奏モードのボタンと説明文を、今の状態に合わせる
+function playUI(){
+  const timed = !!timeline();
+  $('bar').hidden = !playing || !!rec;
+  $('recBar').hidden = !rec;
+  $('recTools').hidden = $('playHint').hidden = !playing;
+  $('recTools').hidden = !playing || !!rec;
+  $('record').textContent = hasRecord() ? '記録し直す' : 'タイミングを記録';
+  $('restart').hidden = !timed;
+  $('clearRec').hidden = !hasRecord();
+  $('run').textContent = frame ? '■ 止める' : timed ? '▶ 再生' : '▶ スクロール';
+  $('speedText').textContent = timed ? '速さ ' + rate + '%' : '速さ ' + speed / 5;
+  if (rec) {
+    const total = rec.lines.length, done = rec.times.length;
+    $('recTap').textContent = rec.start === null ? '曲を流すと同時にタップ' : `次の行が始まったらタップ(${done}/${total})`;
+    $('recBack').disabled = rec.start === null;
+    $('playHint').textContent = '点線の行を歌い始めた瞬間にタップします。歌詞のない行は、そこを弾き始めるときです。';
+  } else if (timed) {
+    $('playHint').textContent = '記録したタイミングで進みます。譜面をタップすると再生・一時停止します。';
+  } else {
+    $('playHint').textContent = (hasRecord() ? '歌詞の行が変わったので、記録し直してください。今は一定の速さで進みます。' : '')
+      + '譜面をタップするとスクロールが始まります。もう一度で止まります。';
+  }
+}
+function stop(){
+  cancelAnimationFrame(frame); frame = null;
+  playUI();
+}
+// 一定の速さのスクロール(記録がない曲)
+function tick(time){
+  carry += speed * (time - last) / 1000; last = time;
+  const px = Math.floor(carry); carry -= px;           // 1px未満は次回に持ち越す
+  if (px) window.scrollBy(0, px);
+  if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) stop();
+  else frame = requestAnimationFrame(tick);
+}
+// 記録どおりの再生
+function follow(time){
+  elapsed += Math.max(0, time - last) * rate / 100; last = time;
+  const list = timeline();
+  if (!list) return stop();
+  let i = -1;                                          // 今の時刻までに始まった最後の行
+  while (i + 1 < list.length && list[i + 1][1] <= elapsed) i++;
+  const now = i < 0 ? -1 : list[i][0];
+  if (now !== current) { current = now; mark(now < 0 ? undefined : now); }
+  if (i < 0) $('playHint').textContent = `歌い出しまで ${Math.ceil((list[0][1] - elapsed) / 1000)} 秒`;
+  else if (i === 0) playUI();                          // 説明文を元に戻す
+  // 最後の行を8秒見せたら終わりにして、次は最初から
+  if (i === list.length - 1 && elapsed > list[i][1] + 8000) { elapsed = 0; return stop(); }
+  frame = requestAnimationFrame(follow);
+}
+// 最初の位置に戻す
+function rewind(){ elapsed = 0; current = -1; mark(); scrollTo(0, 0); }
+$('run').onclick = () => {
+  if (frame) return stop();
+  last = performance.now(); carry = 0;
+  const timed = !!timeline();
+  if (timed && !elapsed) rewind();
+  frame = requestAnimationFrame(timed ? follow : tick);
+  playUI();
+};
+$('restart').onclick = () => { stop(); rewind(); };
+
+/* ---------- タイミングの記録 ---------- */
+$('record').onclick = () => {
+  const lines = targets();
+  if (!lines.length) return status('先に歌詞かコードを入力してください。');
+  stop(); rewind();
+  rec = {lines, start:null, times:[], tapped:0};
+  playUI(); mark(undefined, lines[0]);
+};
+function tapRecord(){
+  const now = performance.now();
+  if (now - rec.tapped < 250) return;                  // 二度押しは数えない
+  rec.tapped = now;
+  if (rec.start === null) rec.start = now;             // 1回目は曲の開始
+  else rec.times.push(Math.round(now - rec.start));
+  const done = rec.times.length;
+  if (done === rec.lines.length) {                     // 最後の行まで記録したら保存
+    song.forEach(l => delete l.at);
+    rec.lines.forEach((n, i) => song[n].at = rec.times[i]);
+    rec = null; rate = 100;
+    rewind(); playUI(); touch();
+    return status('タイミングを記録しました。');
+  }
+  playUI(); mark(rec.lines[done - 1], rec.lines[done]);
+}
+$('recTap').onclick = tapRecord;
+$('recBack').onclick = () => {                         // 直前のタップを取り消す
+  if (rec.times.length) rec.times.pop(); else rec.start = null;
+  rec.tapped = 0;
+  const done = rec.times.length;
+  playUI(); mark(rec.lines[done - 1], rec.lines[done]);
+};
+$('recCancel').onclick = () => { rec = null; playUI(); rewind(); };   // 前の記録は残る
+let wipe;                                              // 記録を消す確認用タイマー
+$('clearRec').onclick = () => {
+  if (!wipe) {                                         // 2回押して消す
+    $('clearRec').textContent = 'もう一度で消す';
+    wipe = setTimeout(() => { wipe = null; $('clearRec').textContent = '記録を消す'; }, 2500);
+    return;
+  }
+  clearTimeout(wipe); wipe = null; $('clearRec').textContent = '記録を消す';
+  stop(); song.forEach(l => delete l.at);
+  rewind(); playUI(); touch();
+};
+
+function setSpeed(v){ speed = Math.min(80, Math.max(5, v)); playUI(); }
+// 「遅く」「速く」: 記録があれば全体の速さ(%)、なければスクロールの速さを変える
+function changeSpeed(dir){
+  if (timeline()) { rate = Math.min(150, Math.max(50, rate + dir * 5)); playUI(); }
+  else setSpeed(speed + dir * 5);
+  touch();
+}
+$('slow').onclick = () => changeSpeed(-1);
+$('fast').onclick = () => changeSpeed(1);
+function setPlaying(on){
+  playing = on; rec = null; elapsed = 0; current = -1; stop(); show(''); draw();
+  ['editor','meta','delSong'].forEach(id => $(id).hidden = on);
+  $('pager').classList.toggle('up', on);
+  $('playTitle').hidden = !on; playUI();
+  $('playTitle').textContent = $('title').value || '(曲名なし)';
+  $('playMode').textContent = on ? '編集に戻る' : '演奏モード';
+  $('playMode').className = on ? 'on' : '';
+  scrollTo(0, 0);
+}
+$('playMode').onclick = () => go((playing ? 'edit-' : 'play-') + songId);
+setSpeed(speed);
+$('score').addEventListener('click', () => { if (rec) tapRecord(); else if (playing) $('run').click(); });
+
+/* ---------- パネルの外をタップしたら閉じる ---------- */
+document.addEventListener('click', e => {
+  if (!document.querySelector('.sheet:not([hidden])')) return;
+  if (e.target.closest('.sheet, [data-keep]')) return;
+  // 譜面の空いた所は閉じるだけにする。上部のボタンはそのまま動かす
+  if (e.target.closest('button.col')) e.stopPropagation();
+  show(''); draw();
+}, true);
+
+/* ---------- 保存 ---------- */
+// 自分専用の場所 data/users/<自分のID>/<曲ID> に1曲ずつ保存する
+let songs = null;               // 曲の保存先(使えないときは null)
+const library = new Map();      // 曲ID → 保存されている内容
+let songId = null;              // 開いている曲のID
+let saved = '';                 // 最後に保存した(読み込んだ)内容
+let timer = null;               // 入力が止まるのを待つタイマー
+
+const status = text => $('status').textContent = text;
+const makeId = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+// 今の画面の内容を、保存する形にする
+const snapshot = () => JSON.stringify({title:$('title').value, artist:$('artist').value, lines:song, key, capo, speed, rate});
+
+// 内容が変わっていたら、少し待ってから保存する
+function touch(){
+  if (!songId || snapshot() === saved) return;
+  clearTimeout(timer);
+  status(songs ? '保存待ち…' : '保存先に接続していません');
+  timer = setTimeout(save, 800);
+}
+function save(){
+  clearTimeout(timer);
+  const now = snapshot(), id = songId;
+  if (!id || now === saved) return;
+  saved = now;
+  const data = {...JSON.parse(now), updated:Date.now()};
+  library.set(id, data); drawList();
+  if (!songs) return;
+  status(navigator.onLine ? '保存中…' : 'オフラインです。つながると保存されます。');
+  songs.doc(id).set(data)
+    .then(() => status('保存しました'))
+    .catch(() => { saved = ''; status('保存できませんでした。通信を確認して、もう一度編集してください。'); });
+}
+// 新しく保存した順の [曲ID, 内容]
+const sorted = () => [...library].sort((a, b) => b[1].updated - a[1].updated);
+// 検索用に表記をそろえる(全角と半角、大文字と小文字、カタカナとひらがなを区別しない)
+const normalize = t => (t || '').normalize('NFKC').toLowerCase()
+  .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+// 曲の一覧を描く
+function drawList(){
+  // スペースで区切った言葉が、曲名かアーティスト名にすべて含まれる曲を選ぶ
+  const words = normalize($('search').value).split(/\s+/).filter(Boolean);
+  const found = sorted().filter(([, d]) => {
+    const target = normalize(d.title + ' ' + (d.artist || ''));
+    return words.every(w => target.includes(w));
+  });
+  const rows = found.map(([id, d]) => {
+    const row = document.createElement('div'); row.className = 'song';
+    // 曲名の欄全体を、演奏を始めるボタンにする
+    const open = button('', () => go('play-' + id), 'open');
+    const name = document.createElement('b'); name.textContent = d.title || '(曲名なし)';
+    open.append(name);
+    const label = d.title || '(曲名なし)';
+    const edit = button('編集', () => go('edit-' + id));
+    edit.setAttribute('aria-label', label + 'を編集');
+    open.setAttribute('aria-label', label + 'を演奏');
+    if (d.artist) {
+      const artist = document.createElement('small'); artist.textContent = d.artist;
+      name.append(artist);
+    }
+    row.append(open, edit);
+    return row;
+  });
+  if (!rows.length) {
+    const empty = document.createElement('p'); empty.className = 'hint'; empty.textContent = words.length ? '見つかりませんでした。' : 'まだ曲がありません。';
+    rows.push(empty);
+  }
+  $('songs').replaceChildren(...rows);
+}
+// 曲の画面を開く(perform が true なら演奏モード)
+function openSong(id, perform){
+  $('listView').hidden = true; $('songView').hidden = false; $('back').hidden = false;
+  load(id, library.get(id));
+  setPlaying(perform);
+  status('');
+}
+// 一覧に戻る
+function showList(){
+  stop(); show('');
+  songId = null; playing = false; rec = null; clearTimeout(timer);
+  playUI();
+  $('pager').classList.remove('up');
+  $('songView').hidden = true; $('bar').hidden = true; $('back').hidden = true; $('listView').hidden = false;
+  drawList(); scrollTo(0, 0);
+}
+// 曲を画面に読み込む(data がなければ空の新しい曲)
+function load(id, data){
+  clearTimeout(timer);
+  songId = null;                              // 読み込み中は保存しない
+  const d = data || {title:'', artist:'', lines:[newLine()], key:{root:0, mode:'major'}, capo:0};
+  song.splice(0, song.length, ...structuredClone(d.lines));
+  song.forEach(l => l.chords = l.chords || {});
+  key = {...d.key}; capo = d.capo;
+  $('title').value = d.title;
+  $('artist').value = d.artist || '';   // 以前の曲には項目がないので空にする
+  $('all').value = song.map(l => l.lyric).join('\n');
+  $('capoText').textContent = 'カポ ' + capo;
+  rate = d.rate || 100;
+  setSpeed(d.speed || 20);
+  stash.clear(); copied = pasted = null; show(''); drawKey(); draw();
+  songId = id; saved = snapshot();
+}
+$('title').oninput = $('artist').oninput = () => touch();
+$('search').oninput = () => drawList();
+$('back').onclick = () => go('list');
+$('newSong').onclick = () => { go('edit-' + makeId()); $('title').focus(); };
+
+/* ---------- 戻る・進む ---------- */
+// 画面の名前は 'list'、'edit-曲ID'、'play-曲ID' の3種類
+const pages = ['list'];          // 開いた画面の履歴
+let page = 0;                    // 今いる位置
+let native = true;               // ブラウザの履歴が使えるか(スワイプでの戻る操作に対応)
+const gone = new Set();          // 削除した曲のID
+function remember(method, name){
+  if (!native) return;
+  try { history[method]({page}, '', '#' + name); } catch (e) { native = false; }
+}
+function go(name){
+  if (name === pages[page]) return;
+  pages.splice(++page, pages.length, name);   // 「進む」の先は新しい画面で置き換える
+  remember('pushState', name);
+  render();
+}
+// 今の履歴の位置の画面を表示する
+function render(){
+  save(); calm();
+  const [kind, id] = pages[page].split('-');
+  if (!id || gone.has(id)) showList();
+  else if (id === songId) { setPlaying(kind === 'play'); }   // 同じ曲なら表示の切り替えだけ
+  else openSong(id, kind === 'play');
+  $('prevPage').disabled = page === 0;
+  $('nextPage').disabled = page === pages.length - 1;
+}
+function step(dir){
+  if (!pages[page + dir]) return;
+  if (native) history.go(dir);                 // 表示は popstate で切り替わる
+  else { page += dir; render(); }
+}
+$('prevPage').onclick = () => step(-1);
+$('nextPage').onclick = () => step(1);
+window.addEventListener('popstate', e => {
+  const to = e.state?.page;
+  if (to === undefined || !pages[to]) return;
+  page = to; render();
+});
+let sure;                                     // 曲の削除の確認用タイマー
+function calm(){ clearTimeout(sure); sure = null; $('delSong').className = ''; $('delSong').textContent = 'この曲を削除'; }
+$('delSong').onclick = () => {
+  // 元に戻せないので、2回押して削除する
+  if (!sure) {
+    $('delSong').className = 'on'; $('delSong').textContent = 'もう一度で削除';
+    sure = setTimeout(calm, 2500); return;
+  }
+  calm(); clearTimeout(timer);
+  const id = songId;
+  gone.add(id); songId = null;
+  library.delete(id);
+  if (songs) songs.doc(id).delete().catch(() => status('削除できませんでした。'));
+  pages[page] = 'list'; remember('replaceState', 'list');
+  render();
+};
+// 画面を閉じたり別のアプリに移るときは、すぐ保存する
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+
+/* ---------- 曲の書き出しと読み込み ---------- */
+// 全曲を1つのファイルにする。中身は {曲ID: 曲の内容}
+$('export').onclick = () => {
+  if (!library.size) return status('書き出せる曲がありません。');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob(
+    [JSON.stringify({app:'mimicopy-note', songs:Object.fromEntries(library)})], {type:'application/json'}));
+  link.download = 'mimicopy-songs.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+$('import').onclick = () => $('file').click();
+// 読み込んだ内容が曲の形をしているか
+const validSong = d => d && typeof d.title === 'string' && Array.isArray(d.lines)
+  && d.lines.every(l => l && typeof l.lyric === 'string') && d.key && typeof d.capo === 'number';
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  $('file').value = '';
+  if (!file || !songs) return;
+  let list;
+  try {
+    const json = JSON.parse(await file.text());
+    if (json.app !== 'mimicopy-note') throw new Error('形式が違います');
+    list = Object.entries(json.songs).filter(([id, d]) => /^[A-Za-z0-9_]+$/.test(id) && validSong(d));
+  } catch (e) {
+    return status('このファイルは読み込めません。書き出した mimicopy-songs.json を選んでください。');
+  }
+  // 同じ曲がすでにあり、そちらが新しいか同じなら上書きしない
+  const fresh = list.filter(([id, d]) => !(library.get(id)?.updated >= d.updated));
+  status(`${fresh.length}曲を読み込み中…`);
+  try {
+    await Promise.all(fresh.map(([id, d]) => songs.doc(id).set({...d, updated:d.updated || Date.now()})));
+    status(`${fresh.length}曲を読み込みました。(変更のない${list.length - fresh.length}曲は省きました)`);
+  } catch (e) {
+    status('読み込みに失敗しました(' + (e.code || e.message) + ')。');
+  }
+};
+
+/* ---------- マイク式チューナー(tuner.html を重ねて表示する) ---------- */
+$('micTune').onclick = () => {
+  stopTone(); show(''); draw();
+  const frame_ = document.createElement('iframe');
+  frame_.src = 'tuner.html'; frame_.allow = 'microphone'; frame_.title = 'マイク式チューナー';
+  $('micOverlay').append(frame_);
+  $('micOverlay').hidden = false;
+};
+$('micClose').onclick = () => {                  // 画面を取り除くと、マイクも止まる
+  $('micOverlay').querySelector('iframe')?.remove();
+  $('micOverlay').hidden = true;
+};
+
+/* ---------- ログインと保存先 ---------- */
+// この設定は公開してよい情報。データは Firestore のルールで守る
+const firebaseConfig = {
+  apiKey: "AIzaSyDH_7vh71g3JnSakGxlCKlnuN6rMk74O88",
+  authDomain: "guiter-tab.firebaseapp.com",
+  projectId: "guiter-tab",
+  storageBucket: "guiter-tab.firebasestorage.app",
+  messagingSenderId: "381478478457",
+  appId: "1:381478478457:web:16e2db9f8dc803c69e6aa8"
+};
+const SDK = 'https://www.gstatic.com/firebasejs/13.4.0/';
+
+async function start(){
+  let ready = false;                            // 曲の一覧を表示できたか
+  let auth, authApi, fs, db;
+  try {
+    const [appApi, a, f] = await Promise.all(
+      ['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map(n => import(SDK + n)));
+    authApi = a; fs = f;
+    const app = appApi.initializeApp(firebaseConfig);
+    auth = authApi.getAuth(app);
+    // 端末にも控えを持ち、通信が切れた間の編集も後で送る
+    db = fs.initializeFirestore(app, {ignoreUndefinedProperties:true,
+      localCache:fs.persistentLocalCache({tabManager:fs.persistentMultipleTabManager()})});
+  } catch (e) {
+    return status('読み込めませんでした。通信を確認して、開き直してください。');
+  }
+
+  $('loginView').onsubmit = async e => {
+    e.preventDefault();
+    status('ログイン中…');
+    try {
+      await authApi.signInWithEmailAndPassword(auth, $('email').value.trim(), $('password').value);
+      $('password').value = '';
+    } catch (err) {
+      const wrong = ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'];
+      status(wrong.includes(err.code) ? 'メールアドレスかパスワードが違います。' : 'ログインできませんでした(' + err.code + ')。');
+    }
+  };
+  $('logout').onclick = async () => {
+    save();
+    await authApi.signOut(auth);
+    location.reload();                          // 画面に残った曲を消す
+  };
+
+  let listening = false;
+  authApi.onAuthStateChanged(auth, user => {
+    if (!user) {                                // ログインしていなければ入力欄を出す
+      $('loginView').hidden = false; $('listView').hidden = true; status('');
+      return;
+    }
+    $('loginView').hidden = true;
+    if (listening) return;
+    listening = true;
+    subscribe(user.uid);
+  });
+
+  function subscribe(uid){
+    status('読み込み中…');
+    const ref = fs.collection(db, 'users', uid, 'songs');
+    // アプリの他の部分が使う形にそろえる
+    const col = {doc:id => ({set:data => fs.setDoc(fs.doc(ref, id), data), delete:() => fs.deleteDoc(fs.doc(ref, id))})};
+    let latest = null, wait = null;
+    const begin = (snap, message) => {           // 一覧を表示する(1回だけ)
+      ready = true; clearTimeout(wait);
+      snap.docs.forEach(d => library.set(d.id, d.data()));
+      remember('replaceState', 'list');
+      render();
+      status(message);
+    };
+    // 他の端末での変更も、そのまま受け取る
+    fs.onSnapshot(ref, {includeMetadataChanges:true}, snap => {
+      songs = col; latest = snap;
+      if (!ready) {
+        if (!snap.metadata.fromCache) return begin(snap, '');
+        // まず最新を待つ。5秒たっても届かなければ、端末の控えを表示する
+        wait = wait || setTimeout(() => { if (!ready) begin(latest, '通信できないため、この端末の控えを表示しています。'); }, 5000);
+        return;
+      }
+      snap.docChanges().forEach(change => {
+        const id = change.doc.id;
+        if (change.type === 'removed') { library.delete(id); return; }
+        const data = change.doc.data();
+        const mine = library.get(id)?.updated === data.updated;   // 自分が書いた内容か
+        library.set(id, data);
+        // 開いている曲が別の端末で更新されたら読み直す(入力中は触らない)
+        const typing = ['all','title','artist'].includes(document.activeElement?.id);
+        if (id === songId && !mine && snapshot() === saved && !typing) load(id, data);
+      });
+      drawList();
+    }, err => {
+      clearTimeout(wait); songs = null;
+      status(err.code === 'permission-denied'
+        ? '保存先を読めません。Firestoreのルールと、ルール内のUIDを確認してください。'
+        : '保存先との接続に失敗しました(' + err.code + ')。');
+    });
+  }
+}
+
+drawKey();
+draw();
+start();
+</script>
+</body>
+</html>

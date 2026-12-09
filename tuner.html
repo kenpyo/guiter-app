@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>ギターチューナー</title>
+<style>
+/* 色は明るい画面と暗い画面の両方を用意する */
+:root{--bg:#f6f4ef;--card:#fff;--ink:#22201c;--sub:#6f6a60;--line:#ddd8cc;--acc:#b4521f;--ok:#2e8b57}
+@media (prefers-color-scheme:dark){:root{--bg:#171614;--card:#22201d;--ink:#eeeae2;--sub:#a49e92;--line:#3a3731;--acc:#e8894f;--ok:#4cc27f}}
+body{margin:0 auto;max-width:480px;padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 24px);background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif}
+h1{font-size:18px;margin:0 0 12px}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:6px 12px;touch-action:manipulation}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+/* メーター */
+#meter{background:var(--card);border:2px solid var(--line);border-radius:16px;text-align:center;padding:16px;margin:12px 0}
+#meter.ok{border-color:var(--ok)}
+#note{font-size:72px;font-weight:bold;line-height:1.1}
+#meter.ok #note,#meter.ok #advice{color:var(--ok)}
+#scale{position:relative;height:56px;margin:8px 4px}
+#scale::before{content:"";position:absolute;left:0;right:0;top:27px;height:2px;background:var(--line)}
+#center{position:absolute;left:40%;width:20%;top:14px;height:28px;background:var(--ok);opacity:.25;border-radius:4px}
+#needle{position:absolute;left:50%;top:4px;width:4px;height:48px;margin-left:-2px;border-radius:2px;background:var(--acc);transition:left .2s ease-out}
+#meter.ok #needle{background:var(--ok)}
+#advice{font-size:18px;font-weight:bold;min-height:27px}
+#marks{position:relative;height:16px;margin:0 4px;font-size:11px;color:var(--sub)}
+#marks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+#marks span:first-child{transform:none}
+#marks span:last-child{transform:translateX(-100%)}
+#diff{font-size:28px;font-weight:bold;margin:4px 0}
+#meter.ok #diff{color:var(--ok)}
+.sub{font-size:12px;color:var(--sub);margin:4px 0}
+/* 6本の弦のボタン */
+#strings{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+#strings button{min-height:56px;font-size:20px;font-weight:bold}
+#strings small{display:block;font-size:11px;font-weight:normal}
+#strings button.done{border-color:var(--ok);color:var(--ok)}
+#strings button.on small,#strings button.done small{font-weight:bold}
+/* OKの音が続いている時間 */
+#hold{height:8px;margin-top:8px;background:var(--line);border-radius:4px;overflow:hidden}
+#holdBar{height:100%;width:0;background:var(--ok)}
+#start{width:100%;min-height:56px;font-weight:bold;margin-top:8px}
+#level{height:10px;margin:4px 0;background:var(--line);border-radius:5px;overflow:hidden}
+#levelBar{height:100%;width:0;background:var(--ok)}
+</style>
+</head>
+<body>
+<h1>ギターチューナー</h1>
+<div class="row" id="tunings"></div>
+
+<div id="meter">
+  <div id="note">–</div>
+  <div class="sub" id="hz">&nbsp;</div>
+  <div id="scale"><div id="center"></div><div id="needle"></div></div>
+  <div id="marks"><span style="left:0">低い</span><span style="left:15%">−50</span><span style="left:30%">−10</span><span style="left:50%">0</span><span style="left:70%">+10</span><span style="left:85%">+50</span><span style="left:100%">高い</span></div>
+  <div id="diff">&nbsp;</div>
+  <div id="advice"></div>
+  <div id="hold"><div id="holdBar"></div></div>
+</div>
+
+<div class="row"><button id="again">6弦からやり直す</button></div>
+<div id="strings"></div>
+<button id="start" class="on">マイクを開始</button>
+<div class="sub">マイクの入力<div id="level"><div id="levelBar"></div></div><span id="state">版4</span></div>
+<p class="sub" id="message">カポを外し、静かな場所で1本ずつ弾いてください。基準は A=440Hz です。音はこの端末の中だけで処理し、送信や録音はしません。</p>
+
+<script>
+const $ = id => document.getElementById(id);
+const NAMES = ['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'];
+// 6弦から1弦の順の MIDI 番号
+const TUNINGS = {'標準':[40,45,50,55,59,64], '半音下げ':[39,44,49,54,58,63], 'ドロップD':[38,45,50,55,59,64]};
+let tuning = '標準';
+let current = 0;                     // いま合わせている弦(0が6弦、5が1弦、6は全部完了)
+const done = new Set();              // 合わせ終わった弦
+const HOLD = 1000;                   // OKかどうかを判断する時間(ミリ秒)
+const NEED = 0.7;                    // その時間のうち、この割合以上がOKなら合格
+const OK_CENTS = 5;                  // OKとする幅(セント)
+const ATTACK = 200;                  // 弾いた直後に測らない時間(ミリ秒)
+const SMOOTH = 700;                  // ならす時間(ミリ秒)
+let samples = [];                    // 直近の測定値 {t:時刻, c:ずれ(セント)}
+let judged = [];                     // 直近の判定 {t:時刻, ok}
+let lastRms = 0, skipUntil = 0;      // 弾いた瞬間を見つけるための値
+let waitUntil = 0;                   // 次の弦に移った直後は、少し待つ
+let ctx, analyser, stream, timer;    // マイクと解析の部品
+
+const freqOf = midi => 440 * 2 ** ((midi - 69) / 12);                 // MIDI番号 → 周波数
+const centsBetween = (f, target) => 1200 * Math.log2(f / target);     // ずれ(100で半音)
+
+/* ---------- 音の高さを調べる(YIN法) ---------- */
+// 波形が何サンプルごとに繰り返すかを探す。倍音が強くても1オクターブ間違えにくい
+function detect(buf, rate){
+  let power = 0;
+  for (const v of buf) power += v * v;
+  if (Math.sqrt(power / buf.length) < 0.001) return null;             // ほぼ無音なら無視
+  const min = Math.floor(rate / 450), max = Math.ceil(rate / 60);     // 60〜450Hz を調べる
+  const size = buf.length - max;
+  const diff = new Float32Array(max + 1);
+  let sum = 0;
+  for (let tau = 1; tau <= max; tau++){
+    let d = 0;
+    for (let i = 0; i < size; i++){ const x = buf[i] - buf[i + tau]; d += x * x; }
+    sum += d;
+    diff[tau] = sum ? d * tau / sum : 1;                              // 平均との比にそろえる
+  }
+  // 最初に十分小さくなる谷を選ぶ
+  let tau = min;
+  while (tau < max && diff[tau] >= 0.15) tau++;
+  if (tau >= max) {
+    tau = min;
+    for (let t = min + 1; t < max; t++) if (diff[t] < diff[tau]) tau = t;
+    if (diff[tau] >= 0.35) return null;                               // 繰り返しが見つからない
+  }
+  while (tau + 1 < max && diff[tau + 1] < diff[tau]) tau++;
+  // 前後の値から、サンプルの間の位置を推定して精度を上げる
+  const a = diff[tau - 1], b = diff[tau], c = diff[tau + 1];
+  const bend = a - 2 * b + c;
+  return rate / (tau + (bend ? (a - c) / (2 * bend) : 0));
+}
+
+/* ---------- 画面の表示 ---------- */
+function drawButtons(){
+  $('tunings').replaceChildren(...Object.keys(TUNINGS).map(name => {
+    const b = document.createElement('button');
+    b.textContent = name; b.className = name === tuning ? 'on' : '';
+    b.onclick = () => { tuning = name; restart(); };
+    return b;
+  }));
+  $('strings').replaceChildren(...TUNINGS[tuning].map((m, i) => {
+    const b = document.createElement('button');
+    const small = document.createElement('small');
+    small.textContent = (6 - i) + '弦' + (done.has(i) ? ' ✓' : '');
+    b.append(small, NAMES[m % 12]);
+    b.className = i === current ? 'on' : done.has(i) ? 'done' : '';
+    b.onclick = () => { current = i; done.delete(i); reset(); };   // 弦を選んで、そこから続ける
+    return b;
+  }));
+}
+// 今の弦のメーターを、空の状態にする
+function reset(){
+  samples = []; judged = [];
+  const finished = current >= 6;
+  $('note').textContent = finished ? '✓' : NAMES[TUNINGS[tuning][current] % 12];
+  $('hz').textContent = finished ? '\u00a0' : `${6 - current}弦を弾いてください`;
+  $('needle').style.left = '50%';
+  $('diff').textContent = '\u00a0';
+  $('holdBar').style.width = '0';
+  $('advice').textContent = finished ? '全部の弦がOKです!' : '';
+  $('meter').className = finished ? 'ok' : '';
+  drawButtons();
+}
+function restart(){ current = 0; done.clear(); waitUntil = 0; reset(); }
+// 倍音(2倍・3倍の高さ)を拾ったときは、元の高さに直す
+function unfold(freq, target){
+  for (const k of [2, 3]) if (Math.abs(centsBetween(freq / k, target)) < 100) return freq / k;
+  return freq;
+}
+// 次の、まだ合わせていない弦へ進む
+function advance(){
+  done.add(current);
+  let next = current + 1;
+  while (next < 6 && done.has(next)) next++;
+  if (next >= 6) next = [0,1,2,3,4,5].find(i => !done.has(i)) ?? 6;
+  current = next;
+  waitUntil = performance.now() + 900;      // 前の弦の余韻や合図の音を拾わないように少し待つ
+  reset();
+  if (current < 6) $('advice').textContent = 'OK! 次の弦へ';
+  chime(current >= 6);                      // 音で知らせる
+  navigator.vibrate?.(80);                  // 対応する端末では振動で知らせる
+}
+// OKの合図。全部終わったときは音を1つ増やす
+function chime(all){
+  if (!ctx) return;
+  (all ? [880, 1109, 1319] : [880, 1319]).forEach((hz, i) => {
+    const osc = ctx.createOscillator(), gain = ctx.createGain(), t = ctx.currentTime + i * 0.12;
+    osc.frequency.value = hz;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.25, t + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t); osc.stop(t + 0.2);
+  });
+}
+// ずれ(セント) → 目盛り上の位置(%)。±10までは広く、遠くは詰める
+function position(c){
+  const x = Math.min(200, Math.abs(c));
+  const half = x <= 10 ? x * 2 : x <= 50 ? 20 + (x - 10) * 15 / 40 : 35 + (x - 50) * 15 / 150;
+  return 50 + Math.sign(c) * half;
+}
+// 直近の測定値をならす。中央の値から大きく外れたものは使わない
+function smooth(){
+  const sorted = samples.map(x => x.c).sort((a, b) => a - b);
+  const middle = sorted[sorted.length >> 1];
+  const near = sorted.filter(c => Math.abs(c - middle) <= 30);
+  return near.reduce((sum, c) => sum + c, 0) / near.length;
+}
+// 測定した高さを1つ受け取る
+function show(freq, now = performance.now()){
+  const target = freqOf(TUNINGS[tuning][current]);
+  const raw = centsBetween(unfold(freq, target), target);
+  samples = samples.filter(x => now - x.t <= SMOOTH);
+  samples.push({t:now, c:raw});
+  if (samples.length < 3) return;                 // 少したまるまで待つ
+  const cents = smooth();
+  const ok = Math.abs(cents) <= OK_CENTS;
+  const size = Math.abs(cents);
+  // 遠いときは10きざみの大まかな数字、近いときは1きざみ
+  const number = size >= 30 ? Math.round(cents / 10) * 10 : Math.round(cents);
+  $('hz').textContent = `${6 - current}弦  目標 ${target.toFixed(1)}Hz`;
+  $('needle').style.left = position(cents) + '%';
+  $('diff').textContent = (number > 0 ? '+' : number < 0 ? '−' : '±') + Math.abs(number);
+  const much = size >= 50 ? 'かなり' : size >= 15 ? '' : '少し';
+  $('advice').textContent = ok ? 'OK! そのまま'
+    : cents < 0 ? `▲ ${much}低い。締めてください` : `▼ ${much}高い。ゆるめてください`;
+  $('meter').className = ok ? 'ok' : '';
+  // 直近1秒の7割以上がOKなら合格。音が長く途切れたら数え直す
+  if (judged.length && now - judged[judged.length - 1].t > 400) judged = [];
+  judged.push({t:now, ok});
+  while (judged.length > 1 && now - judged[1].t >= HOLD) judged.shift();
+  const span = now - judged[0].t;
+  const rate = judged.filter(x => x.ok).length / judged.length;
+  if (ok && span >= HOLD && rate >= NEED) return advance();
+  $('holdBar').style.width = Math.min(100, span / HOLD * rate / NEED * 100) * (rate > 0 ? 1 : 0) + '%';
+}
+
+/* ---------- マイク ---------- */
+function measure(){
+  const buf = new Float32Array(analyser.fftSize);
+  analyser.getFloatTimeDomainData(buf);
+  let peak = 0;
+  for (const v of buf) peak = Math.max(peak, Math.abs(v));
+  // 小さい音も見えるように、平方根で表示する
+  $('levelBar').style.width = Math.min(100, Math.sqrt(peak) * 140) + '%';
+  $('state').textContent = `状態: ${ctx.state} / 最大 ${peak.toFixed(4)}`;
+  if (ctx.state !== 'running') ctx.resume();
+  const now = performance.now();
+  let power = 0;
+  for (let i = buf.length - 1024; i < buf.length; i++) power += buf[i] * buf[i];   // 一番新しい部分の音量
+  const rms = Math.sqrt(power / 1024);
+  if (rms > 0.003 && rms > lastRms * 1.8) { skipUntil = now + ATTACK; samples = []; }
+  lastRms = rms;
+  if (current >= 6 || now < waitUntil || now < skipUntil) return;
+  const f = detect(buf, ctx.sampleRate);
+  if (f) show(f, now);                             // 判定できないときは、直前の表示を残す
+}
+async function start(){
+  if (!navigator.mediaDevices?.getUserMedia) {
+    $('message').textContent = 'このブラウザではマイクが使えません。https のURLを、Safari などで開いてください。';
+    return;
+  }
+  try {
+    // iPhone では、ボタンを押した直後に作らないと動かないので先に作る
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    // 楽器の音が加工されないように、通話向けの補正は切る
+    stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:true}});
+    await ctx.resume();
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 4096;
+    ctx.createMediaStreamSource(stream).connect(analyser);
+    const mute = ctx.createGain();
+    mute.gain.value = 0;                          // スピーカーからは何も出さない
+    analyser.connect(mute).connect(ctx.destination);
+    timer = setInterval(measure, 60);
+    $('start').textContent = 'マイクを停止';
+    $('start').className = '';
+    $('message').textContent = '弦を1本ずつ弾いてください。';
+  } catch (e) {
+    stop();
+    $('message').textContent = e.name === 'NotAllowedError'
+      ? 'マイクが許可されていません。ブラウザの設定で、このページのマイクを許可してください。'
+      : 'マイクを開始できませんでした(' + e.name + ')。';
+  }
+}
+function stop(){
+  clearInterval(timer); timer = null;
+  stream?.getTracks().forEach(t => t.stop()); stream = null;
+  ctx?.close(); ctx = null;
+  $('start').textContent = 'マイクを開始';
+  $('start').className = 'on';
+  $('levelBar').style.width = '0';
+  $('state').textContent = '版4';
+  reset();
+}
+$('start').onclick = () => timer ? stop() : start();
+$('again').onclick = restart;
+// 別のアプリに移ったら、マイクを止める
+document.addEventListener('visibilitychange', () => { if (document.hidden && timer) stop(); });
+reset();
+</script>
+</body>
+</html>
