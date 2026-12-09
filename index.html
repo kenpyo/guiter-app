@@ -114,6 +114,11 @@ button.col{padding:0;min-width:0;border:0;border-radius:4px;background:none}
 button.col{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-height:34px;font-size:17px;white-space:pre}
 .chunk.has button.col{min-height:76px}
 .col.cur{background:var(--soft)}
+/* 間隔を広げたマスは、文字をコード名の左端にそろえる */
+button.col.wide{align-items:flex-start;padding-left:3px}
+/* パネルの「+空き」「次へ」 */
+#moveRow{width:100%;flex-wrap:nowrap}
+#next{flex:1;font-weight:bold}
 /* コード名と図は、歌詞の上に重ねて表示する(タップは下のマスに通す) */
 .mark{position:absolute;top:0;width:40px;text-align:left}
 button.mark{padding:0;border:0;border-radius:4px;background:none;min-height:0}
@@ -161,7 +166,7 @@ button:disabled{opacity:.4}
 </style>
 
 <div class="sheet" id="chordSheet" hidden>
-  <div class="row head"><b id="picked"></b><div class="row"><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div></div>
+  <div class="row head"><b id="picked"></b><div class="row"><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="addFront">＋空き</button><button id="next">次へ ▶</button></div></div>
   <p class="hint" id="capoNote"></p>
   <div id="usedBox"><h2>この曲で使ったコード</h2><div class="row" id="used"></div></div>
   <h2>押さえ方(タップで選ぶ)</h2><div class="row" id="shapes"></div>
@@ -388,18 +393,30 @@ function markWidth(c, cell){
   measure.font = 'bold 13px ' + getComputedStyle(document.body).fontFamily;
   return (Math.max(40, measure.measureText(nameOf(c)).width) + 6) / cell;
 }
-// start から end の手前までを1段にしたときの、コードの左位置を返す(入らなければ null)
-function placeMarks(line, start, end, cell){
-  const list = Object.keys(line.chords).map(Number).filter(i => i >= start && i < end)
-    .sort((a, b) => a - b).map(i => ({i, w:markWidth(line.chords[i], cell)}));
-  let right = 0;                                       // 左から順に、重ならないように置く
-  list.forEach(m => { m.x = Math.max(m.i - start, right); right = m.x + m.w; });
-  let limit = WIDTH;                                   // 右端を越えた分は左へ詰める
-  for (let k = list.length - 1; k >= 0; k--){
-    list[k].x = Math.min(list[k].x, limit - list[k].w); limit = list[k].x;
-  }
-  // 画面の外に出るか、自分の文字から2文字より左へ離れるなら入らない
-  return list.every(m => m.x >= -0.01 && m.i - start - m.x <= 2) ? list : null;
+// 位置の番号: 0以上は歌詞の何文字目か。マイナスは歌詞より前の空き(小さいほど左)
+const frontKeys = line => Object.keys(line.chords).map(Number).filter(i => i < 0).sort((a, b) => a - b);
+// keys[from..to) を1段にしたときの、各マスの幅とコードの左位置を返す(単位は文字数)
+// コードが詰まる所は、手前のマスを広げてコードが自分の文字の真上に来るようにする
+function arrange(line, keys, from, to, cell, last){
+  const part = keys.slice(from, to);
+  const need = part.map(k => line.chords[k] ? markWidth(line.chords[k], cell) : 0);
+  const widths = part.map(k => k < 0 && !line.chords[k] ? 2 : 1);   // 選択中の空きは2文字分
+  const at = need.map((w, j) => w ? j : -1).filter(j => j >= 0);    // コードのあるマス
+  at.forEach((j, n) => {
+    // 次のコードまでの幅。最後のコードは、最後の段なら右の余白にはみ出してよい
+    const stop = n + 1 < at.length ? at[n + 1] : part.length;
+    if (n + 1 === at.length && last) return;
+    let room = 0;
+    for (let m = j; m < stop; m++) room += widths[m];
+    widths[j] += Math.max(0, need[j] - room);
+  });
+  const marks = [];
+  let x = 0, right = 0;
+  part.forEach((k, j) => {
+    if (need[j]) { marks.push({i:k, x}); right = x + need[j]; }
+    x += widths[j];
+  });
+  return {widths, marks, size:Math.max(x, right)};
 }
 // 単語の切れ目の位置を返す(助詞などは前の言葉から離さない)
 function wordBreaks(chars){
@@ -413,28 +430,37 @@ function wordBreaks(chars){
   }
   return found;
 }
-// 1行を段に分けて [{start, end, marks}] を返す
-function splitLine(line, cell){
+// 1行を段に分けて [{keys, widths, marks, last}] を返す。cursor は編集中の位置(なければ undefined)
+function splitLine(line, cell, cursor){
   const chars = [...line.lyric];
-  const total = Math.max(chars.length, ...Object.keys(line.chords).map(i => Number(i) + 1), 1);
+  const used = Object.keys(line.chords).map(Number);
+  if (cursor !== undefined) used.push(cursor);
+  const total = Math.max(chars.length, ...used.map(i => i + 1), 1);
+  const keys = [...new Set(used.filter(i => i < 0))].sort((a, b) => a - b);
+  for (let i = 0; i < total; i++) keys.push(i);                       // 前の空き → 歌詞の順
   const words = wordBreaks(chars), rows = [];
+  words.add(0);                                                       // 歌詞の頭でも切れる
+  const fits = (from, to, last) => { const r = arrange(line, keys, from, to, cell, last); return r.size <= WIDTH + 0.01 && r; };
   let start = 0;
-  while (start < total){
+  while (start < keys.length){
     // 残りが全部入るなら、そのまま1段
-    const all = total - start <= WIDTH && placeMarks(line, start, total, cell);
-    if (all) { rows.push({start, end:total, marks:all}); break; }
+    const all = keys.length - start <= WIDTH && fits(start, keys.length, true);
+    if (all) { rows.push({...all, keys:keys.slice(start), last:true}); break; }
     let limit = start + 1;                             // この段に入る一番長い位置
-    while (limit < Math.min(start + WIDTH, total - 1) && placeMarks(line, start, limit + 1, cell)) limit++;
+    while (limit < Math.min(start + WIDTH, keys.length - 1) && fits(start, limit + 1, false)) limit++;
     // 後ろから探して、条件に合う最初の位置で切る(短すぎる段は作らない)
     const pick = ok => { for (let b = limit; b >= start + 3; b--) if (ok(b)) return b; return 0; };
-    const space = b => /\s/.test(chars[b - 1] || '') || /\s/.test(chars[b] || '');
+    const ch = b => chars[keys[b]] || '';
+    const space = b => /\s/.test(ch(b - 1)) || /\s/.test(ch(b));
     // 漢字やカタカナの言葉が始まる所は自然に切れる(段が短くなりすぎない範囲で優先)
     const hard = /[\p{Script=Han}\p{Script=Katakana}ー]/u;
-    const fresh = b => b >= limit - 7 && hard.test(chars[b] || '') && !hard.test(chars[b - 1] || '');
-    const end = pick(space) || pick(fresh) || pick(b => words.has(b)) || limit;
-    rows.push({start, end, marks:placeMarks(line, start, end, cell) || []});
+    const fresh = b => b >= limit - 7 && hard.test(ch(b)) && !hard.test(ch(b - 1));
+    const end = pick(space) || pick(fresh) || pick(b => words.has(keys[b])) || limit;
+    const last = end >= keys.length;
+    rows.push({...arrange(line, keys, start, end, cell, last), keys:keys.slice(start, end), last});
     start = end;
-    while (/\s/.test(chars[start] || '') && !line.chords[start]) start++;   // 段の頭の空白は飛ばす
+    // 段の頭の空白は飛ばす
+    while (start < keys.length && /\s/.test(ch(start)) && !line.chords[keys[start]]) start++;
   }
   return rows;
 }
@@ -443,16 +469,18 @@ function lineElement(line, n){
   box.className = 'line';
   const chars = [...line.lyric];
   const width = $('score').clientWidth || Math.min(innerWidth, 480) - 20;
-  const rows = splitLine(line, width / WIDTH);
-  for (const {start, end:stopAt, marks:places} of rows){   // 長い行は折り返す
+  const editing = !$('chordSheet').hidden && n === li;       // この行を編集中か
+  const rows = splitLine(line, width / WIDTH, editing ? pos : undefined);
+  const place = i => i < 0 ? '歌詞の前' : `${i + 1}文字目`;
+  for (const {keys, widths, marks:places, last} of rows){   // 長い行は折り返す
     const chunk = document.createElement('div'); chunk.className = 'chunk';
     const marks = [];
     for (const {i, x} of places){
       const c = line.chords[i];
-      const active = !$('chordSheet').hidden && n === li && i === pos;
+      const active = editing && i === pos;
       const mark = button('', () => { if (!playing) openChord(n, i); }, 'mark' + (active ? ' cur' : ''));
       mark.dataset.keep = '1';                     // タップしたら、この位置の編集に切り替える
-      mark.setAttribute('aria-label', `${n + 1}行目 ${i + 1}文字目のコードを編集`);
+      mark.setAttribute('aria-label', `${n + 1}行目 ${place(i)}のコードを編集`);
       const name = document.createElement('b'); name.textContent = nameOf(c);
       mark.append(name);
       mark.insertAdjacentHTML('beforeend', diagram(shapeOf(c).frets, 40));
@@ -462,19 +490,24 @@ function lineElement(line, n){
     if (marks.length) chunk.classList.add('has');
     // 文字のマス。上の余白も含めてタップできる
     const cols = document.createElement('div'); cols.className = 'cols';
-    const isLast = stopAt === rows[rows.length - 1].end;
-    for (let i = start; i < start + WIDTH; i++){
-      // 次の段へ送った文字の場所は、押せない空きにする(最後の段の余白はコードを置ける)
-      if (!isLast && i >= stopAt) {
-        const gap = button('', null, 'col'); gap.disabled = true; gap.setAttribute('aria-hidden', 'true');
-        cols.append(gap); continue;
-      }
-      const here = !$('chordSheet').hidden && n === li && i === pos;
-      const b = button(chars[i] || '', () => { if (!playing) openChord(n, i); }, 'col' + (here ? ' cur' : ''));
-      b.setAttribute('aria-label', `${n + 1}行目 ${i + 1}文字目 ${chars[i] || '空き'}`);
-      if (chars[i]?.trim()) b.dataset.keep = '1';   // 歌詞の文字は、編集位置の切り替えに使う
-      cols.append(b);
+    const track = [];                              // 各マスの幅
+    const addCell = (i, w) => {
+      const here = editing && i === pos;
+      const b = button(chars[i] || '', () => { if (!playing) openChord(n, i); },
+        'col' + (here ? ' cur' : '') + (w > 1.01 ? ' wide' : ''));
+      b.setAttribute('aria-label', `${n + 1}行目 ${place(i)} ${chars[i] || '空き'}`);
+      b.dataset.keep = '1';                        // 空いた所も、パネルを閉じずに位置を切り替える
+      cols.append(b); track.push(w);
+    };
+    keys.forEach((i, j) => addCell(i, widths[j]));
+    // 右の余り。最後の段はコードを置ける空き、それ以外は押せない空きにする
+    let rest = WIDTH - widths.reduce((sum, w) => sum + w, 0);
+    for (let i = keys[keys.length - 1] + 1; last && rest >= 0.99; i++, rest -= 1) addCell(i, 1);
+    if (rest > 0.01) {
+      const gap = button('', null, 'col'); gap.disabled = true; gap.setAttribute('aria-hidden', 'true');
+      cols.append(gap); track.push(rest);
     }
+    cols.style.gridTemplateColumns = track.map(w => `minmax(0,${w.toFixed(3)}fr)`).join(' ');
     // 上から コード・押さえ方 → ストローク → 歌詞 の順にする
     if (marks.length) {
       const space = document.createElement('div'); space.style.height = '62px';
@@ -510,6 +543,7 @@ function retext(line, text){
   const chords = {};
   Object.entries(line.chords).forEach(([k, c]) => {
     let i = Number(k);
+    if (i < 0) { chords[i] = c; return; }       // 歌詞の前のコードは動かさない
     if (i >= a.length - tail && a.length) i += b.length - a.length;  // 後ろ側は増減ぶん動かす
     chords[Math.max(0, i)] = c;
   });
@@ -541,7 +575,7 @@ function fitChords(from, length){
   const result = {};
   const scale = from.length && length ? length / from.length : 1;
   Object.keys(from.chords).map(Number).sort((a, b) => a - b).forEach(i => {
-    let to = Math.floor(i * scale);
+    let to = i < 0 ? i : Math.floor(i * scale);   // 歌詞の前のコードは、そのまま
     while (result[to]) to++;                       // 重なったら1文字後ろへ
     result[to] = {...from.chords[i]};
   });
@@ -571,6 +605,10 @@ function lineTools(line, n){
     line.chords = fitChords(copied, [...line.lyric].length);
     draw();
   });
+  if (line.lyric.trim()) {
+    add('＋前にコード', '歌詞の前にコードを追加', () => addFront(n));
+    list[list.length - 1].dataset.keep = '1';
+  }
   if (!list.length) return null;
   const box = document.createElement('div'); box.className = 'tools';
   box.append(...list);
@@ -590,6 +628,19 @@ function openChord(n, i){
   if (c) draft = draftOf(c);
   show('chordSheet'); drawChordSheet(); fitPadding(); draw(); reveal();
 }
+// 歌詞のすぐ前に空きを1つ作って、そこを編集する
+function addFront(n){
+  // 空きを選んだままなら、増やさない
+  if (!$('chordSheet').hidden && n === li && pos < 0 && !song[n].chords[pos]) return;
+  const moved = {};                                  // 今ある前のコードは、1つずつ左へ送る
+  Object.entries(song[n].chords).forEach(([k, c]) => moved[Number(k) < 0 ? Number(k) - 1 : k] = c);
+  song[n].chords = moved; pasted = null;
+  pos = null;                                        // 「元に戻す」用の内容を取り直す
+  openChord(n, -1);
+}
+$('addFront').onclick = () => addFront(li);
+// 次の位置へ。前の空きが終わったら、歌詞の1文字目に移る
+$('next').onclick = () => openChord(li, pos < 0 ? frontKeys(song[li]).find(k => k > pos) ?? 0 : pos + 1);
 function choose(root, type, bass){
   draft = {root, type, bass, shape:0};
   play(shapeMidi(root, type, bass));
@@ -624,7 +675,8 @@ function drawChordSheet(){
     }, same ? 'on' : '');
   }));
   $('undo').disabled = JSON.stringify(now) === JSON.stringify(original);
-  $('picked').textContent = '選択中: ' + nameOf(draft);
+  $('picked').textContent = now ? '選択中: ' + nameOf(draft) : 'コードを選んでください';
+  $('addFront').disabled = pos < 0 && !now;
   $('capoNote').textContent = capo ? `カポ${capo}: コード名は押さえる形です。実際には ${nameOf({root:(draft.root + capo) % 12, type:draft.type, bass:draft.bass === undefined ? undefined : (draft.bass + capo) % 12})} の高さで鳴ります。` : '';
   $('shapes').replaceChildren(...shapesFor(draft.root, draft.type, draft.bass).map((s, i) => {
     const b = button('', () => { draft.shape = i; apply(); }, i === draft.shape ? 'on' : '');
@@ -904,8 +956,7 @@ $('score').addEventListener('click', () => { if (rec) tapRecord(); else if (play
 document.addEventListener('click', e => {
   if (!document.querySelector('.sheet:not([hidden])')) return;
   if (e.target.closest('.sheet, [data-keep]')) return;
-  // 譜面の空いた所は閉じるだけにする。上部のボタンはそのまま動かす
-  if (e.target.closest('button.col')) e.stopPropagation();
+  // それ以外の場所はパネルを閉じる(押したボタンはそのまま動く)
   show(''); draw();
 }, true);
 
