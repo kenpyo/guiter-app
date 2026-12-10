@@ -117,7 +117,7 @@ button.col.wide{align-items:flex-start;padding-left:3px}
 /* パネルの「+空き」「次へ」 */
 #moveRow{width:100%;flex-wrap:nowrap}
 #lineRow{width:100%}
-#lineRow[hidden],#lineRow button[hidden]{display:none}
+#lineRow button[hidden]{display:none}
 #next{flex:1;font-weight:bold}
 /* コード名と図は、歌詞の上に重ねて表示する(タップは下のマスに通す) */
 .mark{position:absolute;top:0;width:40px;text-align:left}
@@ -166,7 +166,7 @@ button:disabled{opacity:.4}
 </style>
 
 <div class="sheet" id="chordSheet" hidden>
-  <div class="row head"><b id="picked"></b><div class="row"><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="addFront">＋空き</button><button id="addAbove">＋上に行</button><button id="addLine">＋下に行</button><button id="next">次へ ▶</button></div><div class="row" id="lineRow"><button id="copyLine">この行をコピー</button><button id="pasteLine">貼り付け</button><button id="undoPaste">貼り付けを取り消す</button></div></div>
+  <div class="row head"><b id="picked"></b><div class="row"><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="addFront">＋空き</button><button id="addAbove">＋上に行</button><button id="addLine">＋下に行</button><button id="next">次へ ▶</button></div><div class="row" id="lineRow"><button id="copyLine">この行をコピー</button><button id="pasteLine">貼り付け</button><button id="undoPaste">貼り付けを取り消す</button><button id="delLine">この行を削除</button></div></div>
   <p class="hint" id="capoNote"></p>
   <div id="usedBox"><h2>この曲で使ったコード</h2><div class="row" id="used"></div></div>
   <h2>押さえ方(タップで選ぶ)</h2><div class="row" id="shapes"></div>
@@ -553,17 +553,38 @@ function retext(line, text){
   });
   return {...line, chords, lyric:text};      // 記録した時刻なども引き継ぐ
 }
+// 歌詞欄は、歌詞のない行が続く所を1行にまとめて見せる(先頭の歌詞のない行は見せない)
+// lead: 先頭の歌詞のない行、groups: 歌詞欄の1行ごとの、曲の行のまとまり
+let lead = [], groups = [];
+// 曲の行から、歌詞欄の中身と対応づけを作り直す
+function renderLyrics(){
+  let k = 0;
+  while (k < song.length && song[k].lyric === '') k++;
+  lead = song.slice(0, k); groups = [];
+  song.slice(k).forEach(l => {
+    const last = groups[groups.length - 1];
+    if (l.lyric === '' && last && last[0].lyric === '') last.push(l);   // 歌詞のない行は前の空行にまとめる
+    else groups.push([l]);
+  });
+  $('all').value = groups.map(g => g[0].lyric).join('\n');
+}
 // 歌詞欄の内容に合わせて行を作り直す。変わっていない行はそのまま保つ
 function syncLyrics(){
-  const texts = $('all').value.split('\n');
+  const texts = $('all').value === '' ? [] : $('all').value.split('\n');
+  const shown = groups.map(g => g[0].lyric);
   let head = 0, tail = 0;
-  while (head < song.length && head < texts.length && song[head].lyric === texts[head]) head++;
-  while (tail < song.length - head && tail < texts.length - head &&
-         song[song.length - 1 - tail].lyric === texts[texts.length - 1 - tail]) tail++;
-  const old = song.slice(head, song.length - tail);
-  const middle = texts.slice(head, texts.length - tail).map((t, i) => retext(old[i] || stash.get(t) || newLine(t), t));
-  old.slice(middle.length).forEach(l => { if (l.lyric && hasData(l)) stash.set(l.lyric, l); });
-  song.splice(head, old.length, ...middle);
+  while (head < groups.length && head < texts.length && shown[head] === texts[head]) head++;
+  while (tail < groups.length - head && tail < texts.length - head &&
+         shown[groups.length - 1 - tail] === texts[texts.length - 1 - tail]) tail++;
+  const old = groups.slice(head, groups.length - tail);
+  const middle = texts.slice(head, texts.length - tail).map((t, i) =>
+    old[i] ? [retext(old[i][0], t), ...old[i].slice(1)]     // まとめていた空行も残す
+           : [stash.get(t) || newLine(t)]);
+  old.slice(middle.length).forEach(g => g.forEach(l => { if (l.lyric && hasData(l)) stash.set(l.lyric, l); }));
+  groups.splice(head, old.length, ...middle);
+  lead = lead.filter(hasData);                              // コードのない先頭の空行は、もう要らない
+  song.splice(0, song.length, ...lead, ...groups.flat());
+  if (!song.length) { song.push(newLine()); lead = [song[0]]; }
   draw();
 }
 $('all').oninput = syncLyrics;
@@ -594,8 +615,22 @@ function drawLineOps(){
   $('copyLine').className = source ? 'on' : '';
   $('pasteLine').hidden = !(copied && !source && (!blank || !copied.length));
   $('undoPaste').hidden = pasted?.line !== line;
-  $('lineRow').hidden = $('copyLine').hidden && $('pasteLine').hidden && $('undoPaste').hidden;
 }
+let sureLine;                                          // 行の削除の確認用タイマー
+function calmLine(){ clearTimeout(sureLine); sureLine = null; $('delLine').className = ''; $('delLine').textContent = 'この行を削除'; }
+$('delLine').onclick = () => {
+  const line = song[li];
+  if ((line.lyric || hasData(line)) && !sureLine) {    // 歌詞やコードのある行は、2回押して削除
+    $('delLine').className = 'on'; $('delLine').textContent = 'もう一度で削除';
+    sureLine = setTimeout(calmLine, 2500); return;
+  }
+  calmLine();
+  song.splice(li, 1);
+  if (!song.length) song.push(newLine());
+  if (copied?.line === line) copied = null;
+  pasted = null; li = Math.min(li, song.length - 1);
+  renderLyrics(); show(''); draw();
+};
 $('copyLine').onclick = () => {
   const line = song[li];                               // もう一度押すと、コピーをやめる
   copied = copied?.line === line ? null : {line, chords:structuredClone(line.chords), length:[...line.lyric].length};
@@ -619,7 +654,7 @@ function draftOf(c){
 function openChord(n, i){
   // 同じ位置を開き直したときは、元の内容を覚えたままにする
   if ($('chordSheet').hidden || n !== li || i !== pos) original = song[n].chords[i];
-  li = n; pos = i;
+  li = n; pos = i; calmLine();
   // 入力済みの位置なら、そのコードと押さえ方を選んだ状態で開く
   const c = song[n].chords[i];
   if (c) draft = draftOf(c);
@@ -639,7 +674,7 @@ $('addFront').onclick = () => addFront(li);
 // 今の行の下に空の行を足して、そこから入力を続ける(歌詞欄にも空の行を入れる)
 function insertLine(at){
   song.splice(at, 0, newLine());
-  $('all').value = song.map(l => l.lyric).join('\n');
+  renderLyrics();
   pasted = null; pos = null;                       // 「元に戻す」用の内容を取り直す
   li = at;
   openChord(at, 0);
@@ -1208,7 +1243,7 @@ function load(id, data){
   key = {...d.key}; capo = d.capo;
   $('title').value = d.title;
   $('artist').value = d.artist || '';   // 以前の曲には項目がないので空にする
-  $('all').value = song.map(l => l.lyric).join('\n');
+  renderLyrics();
   $('capoText').textContent = 'カポ ' + capo;
   rate = d.rate || 100;
   setSpeed(d.speed || 20);
