@@ -106,9 +106,6 @@ header h1{flex:1;min-width:0}
 /* 横16文字ぶんを1段として、コード → 押さえ方 → 歌詞を重ねる */
 .line{margin-top:0}
 .chunk{position:relative;margin-top:6px;scroll-margin-top:60px}
-/* 行ごとのコピー・貼り付け */
-.tools{display:flex;justify-content:flex-end;gap:8px;padding:2px 0 0}
-.tools button{min-height:32px;min-width:84px;font-size:13px}
 .cols{display:grid;grid-template-columns:repeat(16,minmax(0,1fr))}
 button.col{padding:0;min-width:0;border:0;border-radius:4px;background:none}
 button.col{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-height:30px;font-size:17px;white-space:pre}
@@ -119,6 +116,8 @@ button.col{display:flex;flex-direction:column;justify-content:flex-end;align-ite
 button.col.wide{align-items:flex-start;padding-left:3px}
 /* パネルの「+空き」「次へ」 */
 #moveRow{width:100%;flex-wrap:nowrap}
+#lineRow{width:100%}
+#lineRow[hidden],#lineRow button[hidden]{display:none}
 #next{flex:1;font-weight:bold}
 /* コード名と図は、歌詞の上に重ねて表示する(タップは下のマスに通す) */
 .mark{position:absolute;top:0;width:40px;text-align:left}
@@ -167,7 +166,7 @@ button:disabled{opacity:.4}
 </style>
 
 <div class="sheet" id="chordSheet" hidden>
-  <div class="row head"><b id="picked"></b><div class="row"><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="addFront">＋空き</button><button id="addAbove">＋上に行</button><button id="addLine">＋下に行</button><button id="next">次へ ▶</button></div></div>
+  <div class="row head"><b id="picked"></b><div class="row"><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="addFront">＋空き</button><button id="addAbove">＋上に行</button><button id="addLine">＋下に行</button><button id="next">次へ ▶</button></div><div class="row" id="lineRow"><button id="copyLine">この行をコピー</button><button id="pasteLine">貼り付け</button><button id="undoPaste">貼り付けを取り消す</button></div></div>
   <p class="hint" id="capoNote"></p>
   <div id="usedBox"><h2>この曲で使ったコード</h2><div class="row" id="used"></div></div>
   <h2>押さえ方(タップで選ぶ)</h2><div class="row" id="shapes"></div>
@@ -521,10 +520,6 @@ function lineElement(line, n){
     chunk.append(cols, ...marks);
     box.append(chunk);
   }
-  if (!playing) {                                  // 演奏モードでは出さない
-    const tools = lineTools(line, n);
-    if (tools) box.append(tools);
-  }
   return box;
 }
 let drawnWidth = 0;
@@ -590,35 +585,32 @@ function fitChords(from, length){
   });
   return result;
 }
-// 行の下に出すボタンを作る(出すものがなければ null)
-function lineTools(line, n){
-  const list = [];
-  const add = (text, label, onClick, cls) => {
-    const b = button(text, onClick, cls);
-    b.setAttribute('aria-label', `${n + 1}行目を${label}`);
-    list.push(b);
-  };
-  const source = copied?.line === line;
-  if (pasted?.line === line) add('取り消す', '貼り付け前に戻す', () => {
-    line.chords = pasted.before; pasted = null; draw();
-  });
-  if (hasData(line)) add(source ? 'コピー中' : 'コピー', source ? 'コピー解除' : 'コピー', () => {
-    // もう一度押すと、コピーをやめる
-    copied = source ? null : {line, chords:structuredClone(line.chords), length:[...line.lyric].length};
-    draw();
-  }, source ? 'on' : '');
-  // 空行(段落の区切り)には、歌詞のない行をコピーしたときだけ出す
-  const blank = !line.lyric.trim() && !hasData(line);
-  if (copied && !source && (!blank || !copied.length)) add('貼り付け', '貼り付け', () => {
-    pasted = {line, before:line.chords};
-    line.chords = fitChords(copied, [...line.lyric].length);
-    draw();
-  });
-  if (!list.length) return null;
-  const box = document.createElement('div'); box.className = 'tools';
-  box.append(...list);
-  return box;
+// パネルの「この行」のボタンを、今の行の状態に合わせる
+function drawLineOps(){
+  const line = song[li], source = copied?.line === line;
+  const blank = !line.lyric.trim() && !hasData(line);   // 空行には、歌詞のない行をコピーしたときだけ貼り付ける
+  $('copyLine').hidden = !hasData(line);
+  $('copyLine').textContent = source ? 'コピー中' : 'この行をコピー';
+  $('copyLine').className = source ? 'on' : '';
+  $('pasteLine').hidden = !(copied && !source && (!blank || !copied.length));
+  $('undoPaste').hidden = pasted?.line !== line;
+  $('lineRow').hidden = $('copyLine').hidden && $('pasteLine').hidden && $('undoPaste').hidden;
 }
+$('copyLine').onclick = () => {
+  const line = song[li];                               // もう一度押すと、コピーをやめる
+  copied = copied?.line === line ? null : {line, chords:structuredClone(line.chords), length:[...line.lyric].length};
+  drawLineOps();
+};
+$('pasteLine').onclick = () => {
+  const line = song[li];
+  pasted = {line, before:line.chords};
+  line.chords = fitChords(copied, [...line.lyric].length);
+  drawChordSheet(); draw();
+};
+$('undoPaste').onclick = () => {
+  song[li].chords = pasted.before; pasted = null;
+  drawChordSheet(); draw();
+};
 
 function draftOf(c){
   const shape = shapesFor(c.root, c.type, c.bass).findIndex(x => x.label === c.label);
@@ -693,6 +685,7 @@ function drawChordSheet(){
   $('undo').disabled = JSON.stringify(now) === JSON.stringify(original);
   $('picked').textContent = now ? '選択中: ' + nameOf(draft) : 'コードを選んでください';
   $('addFront').disabled = pos < 0 && !now;
+  drawLineOps();
   $('capoNote').textContent = capo ? `カポ${capo}: コード名は押さえる形です。実際には ${nameOf({root:(draft.root + capo) % 12, type:draft.type, bass:draft.bass === undefined ? undefined : (draft.bass + capo) % 12})} の高さで鳴ります。` : '';
   $('shapes').replaceChildren(...shapesFor(draft.root, draft.type, draft.bass).map((s, i) => {
     const b = button('', () => { draft.shape = i; apply(); }, i === draft.shape ? 'on' : '');
