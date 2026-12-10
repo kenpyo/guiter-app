@@ -118,9 +118,11 @@ button.col{display:flex;flex-direction:column;justify-content:flex-end;align-ite
 button.col.wide{align-items:flex-start;padding-left:3px}
 /* パネルの「+空き」「次へ」 */
 #moveRow{width:100%;flex-wrap:nowrap}
-#lineRow{width:100%}
+#lineRow{width:100%;margin-top:6px}
 #lineRow button[hidden]{display:none}
-#next{flex:1;font-weight:bold}
+#prev,#next{flex:1;font-weight:bold}
+#slotRow{width:100%;margin-top:6px}
+#slotRow button{flex:1;padding:4px 4px;font-size:14px;white-space:nowrap}
 /* コード名と図は、歌詞の上に重ねて表示する(タップは下のマスに通す) */
 .mark{position:absolute;top:0;width:40px;text-align:left}
 button.mark{padding:0;border:0;border-radius:4px;background:none;min-height:0}
@@ -168,7 +170,9 @@ button:disabled{opacity:.4}
 </style>
 
 <div class="sheet" id="chordSheet" hidden>
-  <div class="row head"><b id="picked"></b><div class="row"><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="addFront">＋空き</button><button id="addAbove">＋上に行</button><button id="addLine">＋下に行</button><button id="next">次へ ▶</button></div><div class="row" id="lineRow"><button id="copyLine">この行をコピー</button><button id="pasteLine">貼り付け</button><button id="undoPaste">貼り付けを取り消す</button><button id="delLine">この行を削除</button></div></div>
+  <div class="row head"><b id="picked"></b><div class="row"><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="prev">◀ 前へ</button><button id="next">次へ ▶</button></div></div>
+  <div class="row" id="slotRow"><button id="addBefore">＋前に空き</button><button id="addAfter">＋後に空き</button><button id="addAbove">＋上に行</button><button id="addLine">＋下に行</button></div>
+  <div class="row" id="lineRow"><button id="copyLine">この行をコピー</button><button id="pasteLine">貼り付け</button><button id="undoPaste">貼り付けを取り消す</button><button id="delLine">この行を削除</button></div>
   <p class="hint" id="capoNote"></p>
   <div id="usedBox"><h2>この曲で使ったコード</h2><div class="row" id="used"></div></div>
   <h2>押さえ方(タップで選ぶ)</h2><div class="row" id="shapes"></div>
@@ -662,17 +666,32 @@ function openChord(n, i){
   if (c) draft = draftOf(c);
   show('chordSheet'); drawChordSheet(); fitPadding(); draw(); reveal();
 }
-// 歌詞のすぐ前に空きを1つ作って、そこを編集する
-function addFront(n){
-  // 空きを選んだままなら、増やさない
-  if (!$('chordSheet').hidden && n === li && pos < 0 && !song[n].chords[pos]) return;
-  const moved = {};                                  // 今ある前のコードは、1つずつ左へ送る
-  Object.entries(song[n].chords).forEach(([k, c]) => moved[Number(k) < 0 ? Number(k) - 1 : k] = c);
-  song[n].chords = moved; pasted = null;
+// 位置 k の前(after が true なら後ろ)に空きを1つ作って、そこを編集する
+// 歌詞の前の空きは番号を左へ送り、歌詞の中は空白を1つ入れて右のコードを送る
+function addSlot(after){
+  const n = li, k = pos, line = song[n];
+  if (k < 0 && !line.chords[k]) return;              // 何も入っていない空きでは増やさない
+  const moved = {};
+  let target;
+  if (k < 0 || (k === 0 && !after)) {                // 歌詞の前の空き
+    target = after ? k : k - 1;
+    Object.entries(line.chords).forEach(([key, c]) => moved[Number(key) <= target ? Number(key) - 1 : key] = c);
+  } else {
+    target = after ? k + 1 : k;
+    Object.entries(line.chords).forEach(([key, c]) => moved[Number(key) >= target ? Number(key) + 1 : key] = c);
+    const chars = [...line.lyric];
+    if (target < chars.length) {                     // 歌詞の途中なら、空白を1つ入れる(歌詞の外なら空きがもともとある)
+      chars.splice(target, 0, '　');
+      line.lyric = chars.join('');
+      renderLyrics();
+    }
+  }
+  line.chords = moved; pasted = null;
   pos = null;                                        // 「元に戻す」用の内容を取り直す
-  openChord(n, -1);
+  openChord(n, target);
 }
-$('addFront').onclick = () => addFront(li);
+$('addBefore').onclick = () => addSlot(false);
+$('addAfter').onclick = () => addSlot(true);
 // 今の行の下に空の行を足して、そこから入力を続ける(歌詞欄にも空の行を入れる)
 function insertLine(at){
   song.splice(at, 0, newLine());
@@ -685,6 +704,9 @@ $('addLine').onclick = () => insertLine(li + 1);
 // 今の行の上に空の行を足す(先頭の行より前にも入れられる)
 $('addAbove').onclick = () => insertLine(li);
 // 次の位置へ。前の空きが終わったら、歌詞の1文字目に移る
+// 前の位置へ。歌詞の前の空きがあれば、そこへ戻る
+const prevPos = () => pos > 0 ? pos - 1 : frontKeys(song[li]).includes(pos - 1) ? pos - 1 : null;
+$('prev').onclick = () => { const to = prevPos(); if (to !== null) openChord(li, to); };
 $('next').onclick = () => openChord(li, pos < 0 ? frontKeys(song[li]).find(k => k > pos) ?? 0 : pos + 1);
 function choose(root, type, bass){
   draft = {root, type, bass, shape:0};
@@ -721,7 +743,8 @@ function drawChordSheet(){
   }));
   $('undo').disabled = JSON.stringify(now) === JSON.stringify(original);
   $('picked').textContent = now ? '選択中: ' + nameOf(draft) : 'コードを選んでください';
-  $('addFront').disabled = pos < 0 && !now;
+  $('addBefore').disabled = $('addAfter').disabled = pos < 0 && !now;
+  $('prev').disabled = prevPos() === null;
   drawLineOps();
   $('capoNote').textContent = capo ? `カポ${capo}: コード名は押さえる形です。実際には ${nameOf({root:(draft.root + capo) % 12, type:draft.type, bass:draft.bass === undefined ? undefined : (draft.bass + capo) % 12})} の高さで鳴ります。` : '';
   $('shapes').replaceChildren(...shapesFor(draft.root, draft.type, draft.bass).map((s, i) => {
