@@ -13,8 +13,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <style>
 /* 全体で使う色。ダークモードでは差し替える */
-:root{--bg:#f6f4ef;--card:#fff;--ink:#22201c;--sub:#6f6a60;--line:#ddd8cc;--acc:#b4521f;--soft:#f6e3d6}
-@media (prefers-color-scheme:dark){:root{--bg:#171614;--card:#22201d;--ink:#eeeae2;--sub:#a49e92;--line:#3a3731;--acc:#e8894f;--soft:#43291a}}
+:root{--lyric:#14304d;--bg:#f6f4ef;--card:#fff;--ink:#22201c;--sub:#6f6a60;--line:#ddd8cc;--acc:#b4521f;--soft:#f6e3d6}
+@media (prefers-color-scheme:dark){:root{--lyric:#e4eefb;--bg:#171614;--card:#22201d;--ink:#eeeae2;--sub:#a49e92;--line:#3a3731;--acc:#e8894f;--soft:#43291a}}
 html{background:var(--bg)}
 body{margin:0 auto;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;padding:calc(env(safe-area-inset-top, 0px) + 58px) 10px 0;max-width:480px;box-sizing:border-box;height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column}
 #scroller{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin:0 -10px;padding:0 10px 120px}
@@ -117,7 +117,7 @@ header button{padding:4px 8px;white-space:nowrap}
 .chunk{position:relative;margin-top:6px;scroll-margin-top:8px}
 .cols{display:grid;grid-template-columns:repeat(16,minmax(0,1fr))}
 button.col{padding:0;min-width:0;border:0;border-radius:4px;background:none}
-button.col{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-height:30px;font-size:17px;white-space:pre}
+button.col{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-height:30px;font-size:17px;font-weight:600;font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;color:var(--lyric);white-space:pre}
 .chunk.has button.col{min-height:70px}
 .chunk.bare:not(.has) button.col{min-height:22px}
 .col.cur{background:var(--soft)}
