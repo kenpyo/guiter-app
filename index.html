@@ -118,11 +118,16 @@ button.col{display:flex;flex-direction:column;justify-content:flex-end;align-ite
 button.col.wide{align-items:flex-start;padding-left:3px}
 /* パネルの「+空き」「次へ」 */
 #moveRow{width:100%;flex-wrap:nowrap}
-#lineRow{width:100%;margin-top:6px}
-#lineRow button[hidden]{display:none}
 #prev,#next{flex:1;font-weight:bold}
-#slotRow{width:100%;margin-top:6px}
-#slotRow button{flex:1;padding:4px 4px;font-size:14px;white-space:nowrap}
+/* 空き・行の操作: 左に名前、右にボタンを並べる */
+#ops{display:grid;grid-template-columns:30px 1fr;gap:6px 6px;align-items:center;margin-top:8px}
+.opLabel{font-size:12px;color:var(--sub)}
+#ops .row{flex-wrap:nowrap;gap:5px}
+#ops button{flex:1;min-width:0;min-height:38px;padding:2px 2px;font-size:14px;white-space:nowrap}
+#ops button[hidden]{display:none}
+#ops button.danger{color:#c0392b}
+#ops button.danger.on{color:#fff;background:#c0392b;border-color:#c0392b}
+@media (prefers-color-scheme:dark){#ops button.danger{color:#ff8a7a}}
 /* コード名と図は、歌詞の上に重ねて表示する(タップは下のマスに通す) */
 .mark{position:absolute;top:0;width:40px;text-align:left}
 button.mark{padding:0;border:0;border-radius:4px;background:none;min-height:0}
@@ -171,8 +176,12 @@ button:disabled{opacity:.4}
 
 <div class="sheet" id="chordSheet" hidden>
   <div class="row head"><b id="picked"></b><div class="row"><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="prev">◀ 前へ</button><button id="next">次へ ▶</button></div></div>
-  <div class="row" id="slotRow"><button id="addBefore">＋前に空き</button><button id="addAfter">＋後に空き</button><button id="addAbove">＋上に行</button><button id="addLine">＋下に行</button><button id="delSlot">この空きを削除</button></div>
-  <div class="row" id="lineRow"><button id="copyLine">この行をコピー</button><button id="pasteLine">貼り付け</button><button id="undoPaste">貼り付けを取り消す</button><button id="delLine">この行を削除</button></div>
+  <div id="ops">
+    <span class="opLabel">空き</span>
+    <div class="row"><button id="addBefore" aria-label="選んでいる位置の前に空きを追加">＋前</button><button id="addAfter" aria-label="選んでいる位置の後ろに空きを追加">＋後</button><button id="delSlot" class="danger" aria-label="この空きを削除">削除</button></div>
+    <span class="opLabel">行</span>
+    <div class="row" id="lineRow"><button id="addAbove" aria-label="この行の上に空の行を追加">＋上</button><button id="addLine" aria-label="この行の下に空の行を追加">＋下</button><button id="copyLine" aria-label="この行をコピー">コピー</button><button id="pasteLine" aria-label="コピーした行のコードを貼り付け">貼り付け</button><button id="undoPaste" aria-label="貼り付けを取り消す">取り消し</button><button id="delLine" class="danger" aria-label="この行を削除">削除</button></div>
+  </div>
   <p class="hint" id="capoNote"></p>
   <div id="usedBox"><h2>この曲で使ったコード</h2><div class="row" id="used"></div></div>
   <h2>押さえ方(タップで選ぶ)</h2><div class="row" id="shapes"></div>
@@ -617,13 +626,13 @@ function drawLineOps(){
   const line = song[li], source = copied?.line === line;
   const blank = !line.lyric.trim() && !hasData(line);   // 空行には、歌詞のない行をコピーしたときだけ貼り付ける
   $('copyLine').hidden = !hasData(line);
-  $('copyLine').textContent = source ? 'コピー中' : 'この行をコピー';
+  $('copyLine').textContent = source ? 'コピー中' : 'コピー';
   $('copyLine').className = source ? 'on' : '';
-  $('pasteLine').hidden = !(copied && !source && (!blank || !copied.length));
+  $('pasteLine').hidden = !(copied && !source && (!blank || !copied.length)) || pasted?.line === line;
   $('undoPaste').hidden = pasted?.line !== line;
 }
 let sureLine;                                          // 行の削除の確認用タイマー
-function calmLine(){ clearTimeout(sureLine); sureLine = null; $('delLine').className = ''; $('delLine').textContent = 'この行を削除'; }
+function calmLine(){ clearTimeout(sureLine); sureLine = null; $('delLine').className = ''; $('delLine').textContent = '削除'; }
 $('delLine').onclick = () => {
   const line = song[li];
   if ((line.lyric || hasData(line)) && !sureLine) {    // 歌詞やコードのある行は、2回押して削除
@@ -696,7 +705,7 @@ function removable(){
   return pos < 0 || pos >= chars.length || /\s/.test(chars[pos]);
 }
 let sureSlot;                                          // 空きの削除の確認用タイマー
-function calmSlot(){ clearTimeout(sureSlot); sureSlot = null; $('delSlot').className = ''; $('delSlot').textContent = 'この空きを削除'; }
+function calmSlot(){ clearTimeout(sureSlot); sureSlot = null; $('delSlot').className = ''; $('delSlot').textContent = '削除'; }
 // 空きを1つ取り除く。右のコードを1つ左へ戻し、空きにあったコードは消す
 $('delSlot').onclick = () => {
   const line = song[li], chars = [...line.lyric];
