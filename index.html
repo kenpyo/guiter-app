@@ -1058,6 +1058,26 @@ $('playMode').onclick = () => go((playing ? 'edit-' : 'play-') + songId + (inSet
 setSpeed(speed);
 $('score').addEventListener('click', () => { if (rec) tapRecord(); else if (playing) $('run').click(); });
 
+/* ---------- パネルを触っている間は、後ろの画面を止める ---------- */
+// 後ろの画面が慣性で動いている最中にパネルを触ると、パネルでなく後ろの画面が動き続けてしまう。
+// 触っている間だけ後ろの画面のスクロールを止めて、パネルの中を動かせるようにする
+let frozenAt = null;
+function freezePage(){
+  if (frozenAt !== null) return;
+  frozenAt = scrollY;
+  document.documentElement.style.overflow = 'hidden';
+}
+function thawPage(){
+  if (frozenAt === null) return;
+  document.documentElement.style.overflow = '';
+  if (Math.abs(scrollY - frozenAt) > 1) scrollTo(0, frozenAt);   // 止める前の位置に戻す
+  frozenAt = null;
+}
+document.querySelectorAll('.sheet').forEach(sheet => {
+  sheet.addEventListener('touchstart', freezePage, {passive:true});
+  ['touchend', 'touchcancel'].forEach(name => sheet.addEventListener(name, thawPage, {passive:true}));
+});
+
 /* ---------- パネルの外をタップしたら閉じる ---------- */
 document.addEventListener('click', e => {
   if (!document.querySelector('.sheet:not([hidden])')) return;
