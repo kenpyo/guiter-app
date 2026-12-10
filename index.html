@@ -157,7 +157,7 @@ svg text{stroke:none;font-size:7px}
 
 <style>
 /* 画面下から出るパネル */
-.sheet{z-index:3;position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:auto;max-height:50vh;box-sizing:border-box;overflow:auto;background:var(--card);border:1px solid var(--acc);border-radius:16px 16px 0 0;padding:12px 12px 20px}
+.sheet{z-index:3;position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:auto;max-height:50vh;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:var(--card);border:1px solid var(--acc);border-radius:16px 16px 0 0;padding:12px 12px 20px}
 .sheet[hidden]{display:none}
 button:disabled{opacity:.4}
 /* ログイン画面 */
