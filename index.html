@@ -117,12 +117,12 @@ header button{padding:4px 8px;white-space:nowrap}
 .chunk{position:relative;margin-top:6px;scroll-margin-top:8px}
 .cols{display:grid;grid-template-columns:repeat(16,minmax(0,1fr))}
 button.col{padding:0;min-width:0;border:0;border-radius:4px;background:none}
-button.col{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-height:30px;font-size:17px;font-weight:600;font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;color:var(--lyric);white-space:pre}
+button.col{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding-left:1px;min-height:30px;font-size:17px;font-weight:600;font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;color:var(--lyric);white-space:pre}
 .chunk.has button.col{min-height:70px}
 .chunk.bare:not(.has) button.col{min-height:22px}
 .col.cur{background:var(--soft)}
 /* 間隔を広げたマスは、文字をコード名の左端にそろえる */
-button.col.wide{align-items:flex-start;padding-left:3px}
+/* 文字は常にマスの左に置く(コードでマスが広がっても、自分の文字は動かさない) */
 /* パネルの「+空き」「次へ」 */
 #moveRow{width:100%;flex-wrap:nowrap}
 #prev,#next{flex:1;font-weight:bold}
@@ -170,6 +170,19 @@ svg text{stroke:none;font-size:7px}
 button:disabled{opacity:.4}
 /* ログイン画面 */
 #loginView input{display:block;box-sizing:border-box;width:100%;margin:8px 0;padding:10px;font:inherit;font-size:16px;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px}
+/* 自分の押さえ方の入力画面 */
+#voicingEditor{position:fixed;inset:0;z-index:30;box-sizing:border-box;max-width:480px;margin:auto;overflow:auto;overscroll-behavior:contain;background:var(--bg);padding:calc(env(safe-area-inset-top, 0px) + 12px) 12px 40px}
+#voicingEditor[hidden]{display:none}
+#voicingEditor input{display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;font:16px system-ui,sans-serif}
+#vDiagram{display:flex;justify-content:center;margin:8px 0}
+#vGrid{display:grid;grid-template-columns:40px repeat(7,1fr);gap:4px;align-items:center;margin-top:6px}
+#vGrid button{min-height:40px;padding:0}
+#vGrid .cap{font-size:12px;color:var(--sub);text-align:center}
+#vPlay,#vSave,#vDelete{flex:1}
+#vDelete{color:#c0392b}
+#vDelete.on{color:#fff;background:#c0392b;border-color:#c0392b}
+#shapeOps{margin-top:6px}
+#shapeOps button[hidden]{display:none}
 /* マイク式チューナーを画面いっぱいに重ねる */
 #micOverlay{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;background:var(--bg)}
 #micOverlay[hidden],#loginView[hidden]{display:none}
@@ -193,10 +206,23 @@ button:disabled{opacity:.4}
   <p class="hint" id="capoNote"></p>
   <div id="usedBox"><h2>この曲で使ったコード</h2><div class="row" id="used"></div></div>
   <h2>押さえ方(タップで選ぶ)</h2><div class="row" id="shapes"></div>
+  <div class="row" id="shapeOps"><button id="addShape">＋自分の形</button><button id="editShape">この形を編集</button></div>
   <h2>よく使うコード(タップで鳴る)</h2><div class="row" id="diatonic"></div>
   <h2>種類を変えて聴き比べる</h2><div class="row" id="types"></div>
   <h2>分数コード(一番低い音を変える)</h2><div class="row" id="basses"></div>
   <h2>ほかのルート音</h2><div class="row" id="roots"></div>
+</div>
+
+<div id="voicingEditor" hidden>
+  <div class="row" style="justify-content:space-between"><b id="vTitle"></b><button id="vClose">閉じる</button></div>
+  <div id="vDiagram"></div>
+  <label class="hint" for="vText">文字で入力(例: x02200。10フレット以上は x-0-2-2-0-0 のように「-」で区切る。左が6弦)</label>
+  <input id="vText" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="x02200">
+  <div class="row" style="justify-content:center;margin-top:10px"><button id="vPrev" aria-label="フレットを下げる">◀</button><b id="vBase"></b><button id="vNext" aria-label="フレットを上げる">▶</button></div>
+  <div id="vGrid"></div>
+  <p class="hint" id="vWarn"></p>
+  <input id="vName" maxlength="20" placeholder="名前(例: 楽な形)" aria-label="押さえ方の名前">
+  <div class="row" style="margin-top:10px"><button id="vPlay">鳴らす</button><button id="vSave" class="on">保存して使う</button><button id="vDelete" hidden>削除</button></div>
 </div>
 
 <div class="sheet" id="tuneSheet" hidden>
@@ -290,7 +316,7 @@ function slashShapes(root, type, bass){
   if (text) add(text.includes('0') ? '開放弦' : '定番の形', [...text].map(ch => ch === 'x' ? -1 : Number(ch)));
   // 普通のコードの形をもとに、6弦か5弦を一番低い音にする
   const made = [];
-  shapesFor(root, type).forEach(base => [0, 1].forEach(s => {
+  builtinShapes(root, type).forEach(base => [0, 1].forEach(s => {
     const f = (bass - TUNING[s] + 12) % 12;
     [false, true].forEach(mute => {                    // mute: 6弦ベースのとき5弦を鳴らさない形
       if (mute && s !== 0) return;
@@ -319,7 +345,7 @@ function slashShapes(root, type, bass){
   return list;
 }
 // コードの押さえ方の候補を返す。各候補は6要素の配列(-1 は弾かない弦)
-function shapesFor(root, type, bass){
+function builtinShapes(root, type, bass){
   if (bass !== undefined) return slashShapes(root, type, bass);
   const list = [];
   const parse = (text, base) => [...text].map(ch => ch === 'x' ? -1 : Number(ch) + base);
@@ -341,6 +367,23 @@ function shapesFor(root, type, bass){
   const top = s => s.label === '開放弦' ? 0 : Math.max(...s.frets);
   return list.sort((a, b) => top(a) - top(b));
 }
+// 自分で作った押さえ方(ID → {key, label, frets, created, updated})。コード名ごとに保存する
+const voicings = new Map();
+const chordKey = (root, type, bass) => root + ':' + type + ':' + (bass === undefined ? '' : bass);
+// コードの押さえ方の候補: 組み込みの形の後ろに、自分の形(名前の前に ★)を並べる
+function shapesFor(root, type, bass){
+  const list = builtinShapes(root, type, bass), used = {};
+  [...voicings].filter(([, v]) => v.key === chordKey(root, type, bass))
+    .sort((a, b) => a[1].created - b[1].created).forEach(([id, v]) => {
+      let label = '★' + v.label;
+      used[label] = (used[label] || 0) + 1;
+      if (used[label] > 1) label += used[label];            // 同じ名前は番号で区別する
+      list.push({label, frets:v.frets, custom:id});
+    });
+  return list;
+}
+// 6本分の、-1(弾かない)か 0〜24 の数か
+const isFrets = f => Array.isArray(f) && f.length === 6 && f.every(v => Number.isInteger(v) && v >= -1 && v <= 24);
 // 押さえ方の図を SVG で描く(横線が弦で上が1弦、左がナット)
 function diagram(frets, size){
   const pressed = frets.filter(f => f > 0);
@@ -375,6 +418,7 @@ const sets = new Map();                        // セットリストID → {name
 
 // 保存した形の名前に合う押さえ方を返す(なければ先頭)
 function shapeOf(c){
+  if (isFrets(c.frets)) return {label:c.label, frets:c.frets};   // 自分の形は、曲の中に押さえ方を控えてある
   const list = shapesFor(c.root, c.type, c.bass);
   return list.find(x => x.label === c.label) || list[0];
 }
@@ -407,6 +451,9 @@ function play(midiList){
 }
 // コードの構成音(低いルート音を足して聞き取りやすくする)
 const chordMidi = (root, type, bass = root) => [36 + bass, ...TYPES[type].map(n => 48 + root + n)];
+// 押さえ方(6弦から1弦のフレット)を、カポを付けた高さの音(MIDI番号)にする
+const OPEN_MIDI = [40,45,50,55,59,64];
+const shapePitches = frets => frets.flatMap((f, i) => f < 0 ? [] : [OPEN_MIDI[i] + f + capo]);
 // 押さえる形のコードを、カポを付けた高さで鳴らす
 const shapeMidi = (root, type, bass) => chordMidi(root, type, bass).map(m => m + capo);
 
@@ -765,13 +812,15 @@ $('prev').onclick = () => { const to = prevPos(); if (to !== null) openChord(li,
 $('next').onclick = () => openChord(li, pos < 0 ? frontKeys(song[li]).find(k => k > pos) ?? 0 : pos + 1);
 function choose(root, type, bass){
   draft = {root, type, bass, shape:0};
-  play(shapeMidi(root, type, bass));
+  play(shapePitches(shapesFor(root, type, bass)[0].frets));
   apply();
 }
 // 選んでいるコードを、すぐ譜面に書き込む
 function apply(){
   const label = shapesFor(draft.root, draft.type, draft.bass)[draft.shape].label;
+  const shape = shapesFor(draft.root, draft.type, draft.bass)[draft.shape];
   const chord = {root:draft.root, type:draft.type, label};
+  if (shape.custom) chord.frets = [...shape.frets];            // 自分の形なら、あとで形を消しても表示が変わらない
   if (draft.bass !== undefined) chord.bass = draft.bass;   // 普通のコードには付けない
   song[li].chords[pos] = chord;
   pasted = null;
@@ -792,7 +841,7 @@ function drawChordSheet(){
     const same = now && nameOf(now) === nameOf(c) && now.label === c.label;
     return button(nameOf(c) + (twin ? ` (${c.label})` : ''), () => {
       draft = draftOf(c);
-      play(shapeMidi(c.root, c.type, c.bass));
+      play(shapePitches(shapeOf(c).frets));
       apply();
     }, same ? 'on' : '');
   }));
@@ -804,12 +853,13 @@ function drawChordSheet(){
   drawLineOps();
   $('capoNote').textContent = capo ? `カポ${capo}: コード名は押さえる形です。実際には ${nameOf({root:(draft.root + capo) % 12, type:draft.type, bass:draft.bass === undefined ? undefined : (draft.bass + capo) % 12})} の高さで鳴ります。` : '';
   $('shapes').replaceChildren(...shapesFor(draft.root, draft.type, draft.bass).map((s, i) => {
-    const b = button('', () => { draft.shape = i; apply(); }, i === draft.shape ? 'on' : '');
+    const b = button('', () => { draft.shape = i; play(shapePitches(s.frets)); apply(); }, i === draft.shape ? 'on' : '');
     // 選択中は背景に色が付くので、図は白にする
     b.innerHTML = diagram(s.frets, 64) + `<small>${s.label}</small>`;
     if (i === draft.shape) b.querySelector('svg').style.cssText = 'fill:#fff;stroke:#fff';
     return b;
   }));
+  $('editShape').hidden = !shapesFor(draft.root, draft.type, draft.bass)[draft.shape]?.custom;
   $('diatonic').replaceChildren(...COMMON.map(([root, t]) =>
     button(NOTES[root] + t, () => choose(root, t), draft.bass === undefined && root === draft.root && t === draft.type ? 'on' : '')));
   $('types').replaceChildren(...Object.keys(TYPES).map(t => button(NOTES[draft.root] + t, () => choose(draft.root, t), t === draft.type ? 'on' : '')));
@@ -827,6 +877,115 @@ $('undo').onclick = () => {
   if (original) song[li].chords[pos] = original; else delete song[li].chords[pos];
   if (original) draft = draftOf(original);
   drawChordSheet(); draw();
+};
+
+/* ---------- 自分の押さえ方 ---------- */
+// 入力中の形 {id(編集中なら), ctx(コード), frets(6弦から1弦), base(図の左端のフレット)}
+let ed = null;
+// 文字から押さえ方を読み取る。"x02200" や "x-0-2-2-0-0"、"5 7 9 6 5 5"。読めなければ null
+function parseFrets(text){
+  const t = text.normalize('NFKC').trim().toLowerCase().replace(/×/g, 'x');
+  const parts = /[\s,\-]/.test(t) ? t.split(/[\s,\-]+/).filter(Boolean) : [...t];
+  const frets = parts.map(p => p === 'x' ? -1 : /^\d{1,2}$/.test(p) ? Number(p) : NaN);
+  return isFrets(frets) ? frets : null;
+}
+// 押さえ方を文字にする(10フレット以上があるときは「-」で区切る)
+function fretText(frets){
+  const p = frets.map(f => f < 0 ? 'x' : String(f));
+  return p.every(x => x.length === 1) ? p.join('') : p.join('-');
+}
+// 図の左端のフレット: 5フレット以内に収まれば1、そうでなければ一番低い押さえの位置
+function baseOf(frets){
+  const pressed = frets.filter(f => f > 0);
+  return !pressed.length || Math.max(...pressed) <= 5 ? 1 : Math.min(...pressed);
+}
+// 入力画面の表示を作り直す(fromText が true のときは、入力中の文字欄を書き換えない)
+function drawEditor(fromText){
+  const {frets, ctx} = ed;
+  $('vTitle').textContent = nameOf(ctx) + (ed.id ? ' の自分の形を編集' : ' の自分の形');
+  $('vDiagram').innerHTML = diagram(frets, 140);
+  if (!fromText) $('vText').value = fretText(frets);
+  $('vBase').textContent = `${ed.base}〜${ed.base + 4}フレット`;
+  $('vPrev').disabled = ed.base <= 1; $('vNext').disabled = ed.base >= 20;
+  // 6本の弦 × (弾かない / 開放 / 5フレット分) の表。上が1弦
+  const cols = [-1, 0, ...[0, 1, 2, 3, 4].map(i => ed.base + i)];
+  const cells = [document.createElement('span')];
+  cols.forEach(v => { const c = document.createElement('span'); c.className = 'cap'; c.textContent = v < 0 ? '×' : v === 0 ? '開放' : v; cells.push(c); });
+  for (let st = 5; st >= 0; st--) {
+    const name = document.createElement('span'); name.className = 'cap'; name.textContent = (6 - st) + '弦'; cells.push(name);
+    cols.forEach(v => {
+      const on = frets[st] === v;
+      const b = button(on ? '●' : '', () => {
+        ed.frets[st] = on && v > 0 ? -1 : v;               // 選んでいる所をもう一度押すと、弾かない弦になる
+        drawEditor();
+      }, on ? 'on' : '');
+      b.setAttribute('aria-label', `${6 - st}弦 ${v < 0 ? '弾かない' : v === 0 ? '開放' : v + 'フレット'}`);
+      cells.push(b);
+    });
+  }
+  $('vGrid').replaceChildren(...cells);
+  // コードの構成音と見くらべて、ずれていれば知らせる(保存はできる)
+  const tones = TYPES[ctx.type].map(n => (ctx.root + n) % 12);
+  const sounding = frets.map((f, i) => f < 0 ? null : OPEN_MIDI[i] + f).filter(m => m !== null);
+  const extra = [...new Set(sounding.map(m => m % 12).filter(n => !tones.includes(n)))].map(n => NOTES[n]);
+  const wanted = ctx.bass === undefined ? ctx.root : ctx.bass;
+  let warn = '';
+  if (!sounding.length) warn = '弾く弦を1本以上選んでください。';
+  else if (extra.length) warn = `コードにない音が入っています: ${extra.join('、')}`;
+  else if (Math.min(...sounding) % 12 !== wanted) warn = `一番低い音は ${NOTES[Math.min(...sounding) % 12]} です(${NOTES[wanted]} ではありません)。`;
+  $('vWarn').textContent = warn;
+  $('vSave').disabled = !sounding.length;
+}
+// 入力画面を開く。id があれば編集、なければ今選んでいる形をもとに新しく作る
+function openEditor(id){
+  const ctx = {root:draft.root, type:draft.type, bass:draft.bass};
+  const v = id && voicings.get(id);
+  const frets = v ? [...v.frets] : [...shapesFor(ctx.root, ctx.type, ctx.bass)[draft.shape].frets];
+  ed = {id:id || null, ctx, frets, base:baseOf(frets)};
+  $('vName').value = v ? v.label : '';
+  $('vDelete').hidden = !v;
+  calmDelete();
+  $('voicingEditor').hidden = false; $('voicingEditor').scrollTop = 0;
+  drawEditor();
+}
+const closeEditor = () => { $('voicingEditor').hidden = true; ed = null; };
+$('addShape').onclick = () => openEditor(null);
+$('editShape').onclick = () => openEditor(shapesFor(draft.root, draft.type, draft.bass)[draft.shape].custom);
+$('vClose').onclick = closeEditor;
+$('vText').oninput = () => {                             // 読み取れたときだけ図を更新する
+  const frets = parseFrets($('vText').value);
+  $('vText').style.borderColor = frets || !$('vText').value.trim() ? '' : '#c0392b';
+  if (!frets) return;
+  ed.frets = frets; ed.base = baseOf(frets); drawEditor(true);
+};
+$('vPrev').onclick = () => { ed.base = Math.max(1, ed.base - 1); drawEditor(true); };
+$('vNext').onclick = () => { ed.base = Math.min(20, ed.base + 1); drawEditor(true); };
+$('vPlay').onclick = () => play(shapePitches(ed.frets));
+$('vSave').onclick = () => {
+  const id = ed.id || makeId(), old = voicings.get(id), {root, type, bass} = ed.ctx;
+  const data = {key:chordKey(root, type, bass), label:$('vName').value.trim() || '自分の形', frets:[...ed.frets],
+    created:old?.created || Date.now(), updated:Date.now()};
+  voicings.set(id, data);
+  voicingStore?.doc(id).set(data).then(() => status('保存しました'))
+    .catch(() => status('押さえ方を保存できませんでした。通信を確認してください。'));
+  if (!voicingStore) status('保存先に接続していません。この端末だけに残ります。');
+  closeEditor();
+  draft = {root, type, bass, shape:Math.max(0, shapesFor(root, type, bass).findIndex(x => x.custom === id))};
+  apply();                                               // 保存した形を、今の位置に使う
+};
+let sureDelete;                                          // 形の削除の確認用タイマー
+function calmDelete(){ clearTimeout(sureDelete); sureDelete = null; $('vDelete').className = ''; $('vDelete').textContent = '削除'; }
+$('vDelete').onclick = () => {
+  if (!sureDelete) {                                     // 2回押して削除
+    $('vDelete').className = 'on'; $('vDelete').textContent = 'もう一度で削除';
+    sureDelete = setTimeout(calmDelete, 2500); return;
+  }
+  const id = ed.id, {root, type, bass} = ed.ctx;
+  voicings.delete(id);
+  voicingStore?.doc(id).delete().catch(() => status('削除できませんでした。'));
+  closeEditor(); calmDelete();
+  draft = {root, type, bass, shape:0};
+  drawChordSheet();
 };
 
 /* ---------- チューナー ---------- */
@@ -1082,7 +1241,7 @@ $('score').addEventListener('click', () => { if (rec) tapRecord(); else if (play
 /* ---------- パネルの外をタップしたら閉じる ---------- */
 document.addEventListener('click', e => {
   if (!document.querySelector('.sheet:not([hidden])')) return;
-  if (e.target.closest('.sheet, [data-keep]')) return;
+  if (e.target.closest('.sheet, [data-keep], #voicingEditor')) return;
   // それ以外の場所はパネルを閉じる(押したボタンはそのまま動く)
   show(''); draw();
 }, true);
@@ -1126,6 +1285,7 @@ const sorted = () => [...library].sort((a, b) => b[1].updated - a[1].updated);
 const normalize = t => (t || '').normalize('NFKC').toLowerCase()
   .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
 let setsStore = null;               // セットリストの保存先
+let voicingStore = null;            // 自分の押さえ方の保存先
 let tab = 'songs';                  // 一覧で選んでいるタブ
 let view = {kind:'list', id:''};    // 一覧画面の中身(list / artist / set)
 let picking = false;                // セットリストに曲を追加している最中か
@@ -1411,7 +1571,7 @@ $('export').onclick = () => {
   if (!library.size) return status('書き出せる曲がありません。');
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob(
-    [JSON.stringify({app:'mimicopy-note', songs:Object.fromEntries(library), setlists:Object.fromEntries(sets)})], {type:'application/json'}));
+    [JSON.stringify({app:'mimicopy-note', songs:Object.fromEntries(library), setlists:Object.fromEntries(sets), voicings:Object.fromEntries(voicings)})], {type:'application/json'}));
   link.download = 'mimicopy-songs.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
@@ -1424,11 +1584,14 @@ $('file').onchange = async () => {
   const file = $('file').files[0];
   $('file').value = '';
   if (!file || !songs) return;
-  let list, setList;
+  let list, setList, voicingList;
   try {
     const json = JSON.parse(await file.text());
     if (json.app !== 'mimicopy-note') throw new Error('形式が違います');
     list = Object.entries(json.songs).filter(([id, d]) => /^[A-Za-z0-9_]+$/.test(id) && validSong(d));
+    // 自分の押さえ方(以前に書き出したファイルにはない)
+    voicingList = Object.entries(json.voicings || {}).filter(([id, d]) => /^[A-Za-z0-9_]+$/.test(id)
+      && typeof d?.key === 'string' && /^\d{1,2}:[A-Za-z0-9]*:\d{0,2}$/.test(d.key) && typeof d.label === 'string' && isFrets(d.frets));
     // 以前に書き出したファイルには、セットリストがない
     setList = Object.entries(json.setlists || {}).filter(([id, d]) => /^[A-Za-z0-9_]+$/.test(id)
       && typeof d?.name === 'string' && Array.isArray(d.songs) && d.songs.every(x => typeof x === 'string'));
@@ -1440,6 +1603,8 @@ $('file').onchange = async () => {
   status(`${fresh.length}曲を読み込み中…`);
   try {
     await Promise.all(fresh.map(([id, d]) => songs.doc(id).set({...d, updated:d.updated || Date.now()})));
+    await Promise.all(voicingList.filter(([id, d]) => !(voicings.get(id)?.updated >= d.updated))
+      .map(([id, d]) => voicingStore.doc(id).set({...d, created:d.created || Date.now(), updated:d.updated || Date.now()})));
     await Promise.all(setList.filter(([id, d]) => !(sets.get(id)?.updated >= d.updated))
       .map(([id, d]) => setsStore.doc(id).set({...d, created:d.created || Date.now(), updated:d.updated || Date.now()})));
     status(`${fresh.length}曲を読み込みました。(変更のない${list.length - fresh.length}曲は省きました)`);
@@ -1527,6 +1692,14 @@ async function start(){
     // セットリストは users/<自分のID>/setlists に保存する(今のルールのままで使える)
     const setRef = fs.collection(db, 'users', uid, 'setlists');
     setsStore = adapt(setRef);
+    // 自分の押さえ方は users/<自分のID>/voicings に保存する(これも今のルールのままで使える)
+    const voicingRef = fs.collection(db, 'users', uid, 'voicings');
+    voicingStore = adapt(voicingRef);
+    fs.onSnapshot(voicingRef, snap => {
+      voicings.clear();
+      snap.docs.forEach(d => voicings.set(d.id, d.data()));
+      if (!$('chordSheet').hidden) drawChordSheet();
+    }, err => status('押さえ方を読めません(' + err.code + ')。'));
     fs.onSnapshot(setRef, snap => {
       sets.clear();
       snap.docs.forEach(d => sets.set(d.id, d.data()));
