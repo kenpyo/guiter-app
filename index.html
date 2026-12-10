@@ -326,7 +326,8 @@ function diagram(frets, size){
 
 /* ---------- 曲のデータ ---------- */
 // chords は {文字の位置: {root, type, label, bass(分数コードのときだけ)}}。root は押さえる形のコード(カポで変わらない)
-const WIDTH = 16;                              // 1段に並べる文字数
+const CHAR = 18;                               // 歌詞の1文字の幅(px)。これより狭くは並べない
+let WIDTH = 16;                                // 1段に並べる文字数(画面の幅から決める)
 const newLine = (lyric = '') => ({chords:{}, lyric});
 const song = [newLine()];                       // 開いている曲の行
 
@@ -526,6 +527,7 @@ function lineElement(line, n){
 let drawnWidth = 0;
 addEventListener('resize', () => { if (!$('songView').hidden && $('score').clientWidth !== drawnWidth) draw(); });
 function draw(){ drawnWidth = $('score').clientWidth;
+  WIDTH = Math.max(8, Math.floor((drawnWidth || Math.min(innerWidth, 480) - 20) / CHAR));
   $('score').replaceChildren(...song.map(lineElement)); touch(); }
 // 編集中の行がパネルに隠れないように、画面の上のほうへ寄せる
 function reveal(){ $('score').children[li]?.scrollIntoView({block:'start'}); }
