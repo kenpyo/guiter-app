@@ -475,6 +475,19 @@ function markWidth(c, cell){
   measure.font = 'bold 13px ' + getComputedStyle(document.body).fontFamily;
   return (Math.max(40, measure.measureText(nameOf(c)).width) + 6) / cell;
 }
+// 歌詞の文字のマスの幅(日本語1文字分を1とする)。英数字などは、実際の文字幅に合わせて狭くする
+const LYRIC_FONT = '600 17px "Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif';
+const unitCache = new Map();
+function charUnit(ch, cell){
+  if (!ch) return 1;                                  // 歌詞の外の空き
+  const key = ch + '|' + Math.round(cell * 10);
+  if (unitCache.has(key)) return unitCache.get(key);
+  measure.font = LYRIC_FONT;
+  const w = measure.measureText(ch).width;
+  const unit = w >= 14 ? 1 : Math.max(0.3, (w + 1.5) / cell);   // 日本語の字(約17px)はそのまま1マス
+  unitCache.set(key, unit);
+  return unit;
+}
 // 位置の番号: 0以上は歌詞の何文字目か。マイナスは歌詞より前の空き(小さいほど左)
 const frontKeys = line => Object.keys(line.chords).map(Number).filter(i => i < 0).sort((a, b) => a - b);
 // keys[from..to) を1段にしたときの、各マスの幅とコードの左位置を返す(単位は文字数)
@@ -482,7 +495,8 @@ const frontKeys = line => Object.keys(line.chords).map(Number).filter(i => i < 0
 function arrange(line, keys, from, to, cell, last){
   const part = keys.slice(from, to);
   const need = part.map(k => line.chords[k] ? markWidth(line.chords[k], cell) : 0);
-  const widths = part.map(k => k < 0 && !line.chords[k] ? 2 : 1);   // 選択中の空きは2文字分
+  const chars = [...line.lyric];
+  const widths = part.map(k => k < 0 ? (line.chords[k] ? 1 : 2) : charUnit(chars[k], cell));   // 選択中の空きは2文字分
   const at = need.map((w, j) => w ? j : -1).filter(j => j >= 0);    // コードのあるマス
   at.forEach((j, n) => {
     // 次のコードまでの幅。最後のコードは、最後の段なら右の余白にはみ出してよい
@@ -527,10 +541,10 @@ function splitLine(line, cell, cursor){
   let start = 0;
   while (start < keys.length){
     // 残りが全部入るなら、そのまま1段
-    const all = keys.length - start <= WIDTH && fits(start, keys.length, true);
+    const all = fits(start, keys.length, true);
     if (all) { rows.push({...all, keys:keys.slice(start), last:true}); break; }
     let limit = start + 1;                             // この段に入る一番長い位置
-    while (limit < Math.min(start + WIDTH, keys.length - 1) && fits(start, limit + 1, false)) limit++;
+    while (limit < keys.length - 1 && fits(start, limit + 1, false)) limit++;
     // 後ろから探して、条件に合う最初の位置で切る(短すぎる段は作らない)
     const pick = ok => { for (let b = limit; b >= start + 3; b--) if (ok(b)) return b; return 0; };
     const ch = b => chars[keys[b]] || '';
