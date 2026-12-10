@@ -238,6 +238,10 @@ const OPEN = {
   'B7':'x21202','Bm7':'x20202',
   'D5':'xx023x','E5':'022xxx','A5':'x022xx'
 };
+// 開放弦を使う、もう1つの定番の形(コード名: [[形の名前, 押さえ方], ...])
+const OPEN_ALT = {
+  'Aadd9':[['開放弦(2)', 'x02200']]
+};
 // 形をずらして使う型。数字はルートのフレットからの差
 const FORM6 = {'':'022100','m':'022000','7':'020100','m7':'020000','M7':'0x110x','sus4':'022200','add9':'024100','5':'022xxx','dim':'0120xx'};
 const FORM5 = {'':'x02220','m':'x02210','7':'x02020','m7':'x02010','M7':'x02120','sus4':'x02230','add9':'x02420','5':'x022xx','dim':'x0121x'};
@@ -315,6 +319,7 @@ function shapesFor(root, type, bass){
   const parse = (text, base) => [...text].map(ch => ch === 'x' ? -1 : Number(ch) + base);
   const open = OPEN[NOTES[root] + type];
   if (open) list.push({label:'開放弦', frets:parse(open, 0)});
+  (OPEN_ALT[NOTES[root] + type] || []).forEach(([label, text]) => list.push({label, frets:parse(text, 0)}));
   if (type === 'dim7') DIM7.forEach(([label, openNote, offsets]) => {
     let at = (root - openNote + 12) % 12;                      // ルートのフレット
     if (offsets.some(o => o !== null && at + o < 0)) at += 12; // 0より下になるときは1オクターブ上
