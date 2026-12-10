@@ -605,10 +605,6 @@ function lineTools(line, n){
     line.chords = fitChords(copied, [...line.lyric].length);
     draw();
   });
-  if (line.lyric.trim()) {
-    add('＋前にコード', '歌詞の前にコードを追加', () => addFront(n));
-    list[list.length - 1].dataset.keep = '1';
-  }
   if (!list.length) return null;
   const box = document.createElement('div'); box.className = 'tools';
   box.append(...list);
