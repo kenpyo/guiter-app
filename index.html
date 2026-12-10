@@ -37,7 +37,9 @@ h1{font-size:18px;margin:0}h2{font-size:13px;color:var(--sub);margin:14px 0 6px}
 .setNav button{min-width:96px}
 #setNavBottom{margin:24px 0 48px}
 header{display:flex;gap:6px;align-items:center;position:sticky;top:0;z-index:2;background:var(--bg);padding:6px 0}
-header h1{flex:1;min-width:0}
+header h1{flex:1;min-width:0;white-space:nowrap}
+header button{padding:4px 8px;white-space:nowrap}
+#playMode[hidden]{display:none}
 #pager{position:fixed;left:max(24px,calc(50% - 216px));bottom:34px;display:flex;gap:6px;z-index:2}
 #pager.up{bottom:92px}
 /* スクロール操作のバーと下のパネルも、ホームバーの分だけ上げる */
@@ -53,6 +55,7 @@ header h1{flex:1;min-width:0}
 <header>
   <h1>耳コピノート</h1>
   <button id="tune">チューナー</button>
+  <button id="playMode" hidden>演奏モード</button>
   <button id="back" hidden>一覧</button>
 </header>
 <nav id="pager">
@@ -96,7 +99,6 @@ header h1{flex:1;min-width:0}
 </div>
 <div class="row" style="margin-top:8px;justify-content:space-between">
   <div class="row"><button id="capoDown" aria-label="カポを下げる">−</button><b id="capoText">カポ 0</b><button id="capoUp" aria-label="カポを上げる">＋</button></div>
-  <button id="playMode">演奏モード</button>
 </div>
 <div id="editor">
 <textarea id="all" rows="5" aria-label="歌詞" placeholder="ここに歌詞をまとめて入力・貼り付け"></textarea>
@@ -1217,7 +1219,7 @@ document.querySelectorAll('[data-move]').forEach(b => b.onclick = () => {
 });
 // 曲の画面を開く(perform が true なら演奏モード)
 function openSong(id, perform){
-  $('listView').hidden = true; $('songView').hidden = false; $('back').hidden = false;
+  $('listView').hidden = true; $('songView').hidden = false; $('back').hidden = false; $('playMode').hidden = false;
   load(id, library.get(id));
   setPlaying(perform);
   status('');
@@ -1230,7 +1232,7 @@ function showList(kind = 'list', id = ''){
   songId = null; playing = false; rec = null; clearTimeout(timer);
   playUI();
   $('pager').classList.remove('up');
-  $('songView').hidden = true; $('bar').hidden = true; $('back').hidden = kind === 'list'; $('listView').hidden = false;
+  $('songView').hidden = true; $('bar').hidden = true; $('back').hidden = kind === 'list'; $('playMode').hidden = true; $('listView').hidden = false;
   drawList(); scrollTo(0, 0);
 }
 // 曲を画面に読み込む(data がなければ空の新しい曲)
