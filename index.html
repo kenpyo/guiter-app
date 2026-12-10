@@ -490,7 +490,8 @@ function arrange(line, keys, from, to, cell, last){
     if (n + 1 === at.length && last) return;
     let room = 0;
     for (let m = j; m < stop; m++) room += widths[m];
-    widths[j] += Math.max(0, need[j] - room);
+    // 足りない幅は、次のコードの文字の直前のマスに足す(間の文字は動かさず、次のコード以降だけが右へ動く)
+    widths[stop - 1] += Math.max(0, need[j] - room);
   });
   const marks = [];
   let x = 0, right = 0;
