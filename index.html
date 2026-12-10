@@ -866,7 +866,7 @@ function drawChordSheet(){
   $('prev').disabled = prevPos() === null;
   $('delSlot').disabled = !removable();
   drawLineOps();
-  $('capoNote').textContent = capo ? `カポ${capo}: コード名は押さえる形です。実際には ${nameOf({root:(draft.root + capo) % 12, type:draft.type, bass:draft.bass === undefined ? undefined : (draft.bass + capo) % 12})} の高さで鳴ります。` : '';
+  $('capoNote').textContent = capo ? `${capo < 0 ? (capo === -1 ? '半音' : capo === -2 ? '全音' : -capo + '半音') + '下げチューニング' : 'カポ' + capo}: コード名は押さえる形です。実際には ${nameOf({root:(draft.root + capo + 12) % 12, type:draft.type, bass:draft.bass === undefined ? undefined : (draft.bass + capo + 12) % 12})} の高さで鳴ります。` : '';
   $('shapes').replaceChildren(...shapesFor(draft.root, draft.type, draft.bass).map((s, i) => {
     const b = button('', () => { draft.shape = i; play(shapePitches(s.frets)); apply(); }, i === draft.shape ? 'on' : '');
     // 選択中は背景に色が付くので、図は白にする
@@ -1088,9 +1088,11 @@ $('findCapo').onclick = () => { chosen = false; drawKey(); show('keySheet'); fit
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { show(''); draw(); });
 
 /* ---------- カポ ---------- */
+// カポの表示。マイナスは、チューニングを下げて弾く曲(半音下げなど)
+const capoLabel = n => n >= 0 ? 'カポ ' + n : `カポ −${-n}(${-n === 1 ? '半音' : -n === 2 ? '全音' : -n + '半音'}下げ)`;
 function setCapo(v){
-  capo = Math.min(9, Math.max(0, v));
-  $('capoText').textContent = 'カポ ' + capo;
+  capo = Math.min(9, Math.max(-3, v));                  // −3(短3度下げ)〜9
+  $('capoText').textContent = capoLabel(capo);
   show(''); draw();
 }
 $('capoDown').onclick = () => setCapo(capo - 1);
@@ -1502,7 +1504,7 @@ function load(id, data){
   $('title').value = d.title;
   $('artist').value = d.artist || '';   // 以前の曲には項目がないので空にする
   renderLyrics();
-  $('capoText').textContent = 'カポ ' + capo;
+  $('capoText').textContent = capoLabel(capo);
   rate = d.rate || 100;
   setSpeed(d.speed || 20);
   stash.clear(); copied = pasted = null; show(''); drawKey(); draw();
