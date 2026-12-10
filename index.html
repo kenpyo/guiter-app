@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>耳コピノート</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#171614" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-title" content="耳コピノート">
@@ -16,7 +16,7 @@
 :root{--bg:#f6f4ef;--card:#fff;--ink:#22201c;--sub:#6f6a60;--line:#ddd8cc;--acc:#b4521f;--soft:#f6e3d6}
 @media (prefers-color-scheme:dark){:root{--bg:#171614;--card:#22201d;--ink:#eeeae2;--sub:#a49e92;--line:#3a3731;--acc:#e8894f;--soft:#43291a}}
 html{background:var(--bg)}
-body{margin:0 auto;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;padding:0 10px;max-width:480px;box-sizing:border-box;height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column}
+body{margin:0 auto;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;padding:calc(env(safe-area-inset-top, 0px) + 58px) 10px 0;max-width:480px;box-sizing:border-box;height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column}
 #scroller{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin:0 -10px;padding:0 10px 120px}
 button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:4px 10px;cursor:pointer;touch-action:manipulation}
 button.on{background:var(--acc);border-color:var(--acc);color:#fff}
@@ -41,7 +41,8 @@ h1{font-size:18px;margin:0}h2{font-size:13px;color:var(--sub);margin:14px 0 6px}
 .setNav{justify-content:space-between;margin-top:8px}
 .setNav button{min-width:96px}
 #setNavBottom{margin:24px 0 48px}
-header{display:flex;gap:6px;align-items:center;flex:none;z-index:2;background:var(--bg);padding:calc(env(safe-area-inset-top, 0px) + 12px) 0 6px}
+header{display:flex;gap:6px;align-items:center;position:fixed;top:0;left:0;right:0;z-index:10;box-sizing:border-box;background-color:var(--bg);
+  padding:calc(env(safe-area-inset-top, 0px) + 12px) max(10px, calc(50% - 230px)) 6px}
 header h1{flex:1;min-width:0;white-space:nowrap}
 header button{padding:4px 8px;white-space:nowrap}
 #playMode[hidden]{display:none}
