@@ -113,6 +113,7 @@ header h1{flex:1;min-width:0}
 button.col{padding:0;min-width:0;border:0;border-radius:4px;background:none}
 button.col{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-height:30px;font-size:17px;white-space:pre}
 .chunk.has button.col{min-height:70px}
+.chunk.bare:not(.has) button.col{min-height:22px}
 .col.cur{background:var(--soft)}
 /* 間隔を広げたマスは、文字をコード名の左端にそろえる */
 button.col.wide{align-items:flex-start;padding-left:3px}
@@ -166,7 +167,7 @@ button:disabled{opacity:.4}
 </style>
 
 <div class="sheet" id="chordSheet" hidden>
-  <div class="row head"><b id="picked"></b><div class="row"><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="addFront">＋空き</button><button id="addLine">＋行</button><button id="next">次へ ▶</button></div></div>
+  <div class="row head"><b id="picked"></b><div class="row"><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="addFront">＋空き</button><button id="addAbove">＋上に行</button><button id="addLine">＋下に行</button><button id="next">次へ ▶</button></div></div>
   <p class="hint" id="capoNote"></p>
   <div id="usedBox"><h2>この曲で使ったコード</h2><div class="row" id="used"></div></div>
   <h2>押さえ方(タップで選ぶ)</h2><div class="row" id="shapes"></div>
@@ -489,6 +490,8 @@ function lineElement(line, n){
       marks.push(mark);
     }
     if (marks.length) chunk.classList.add('has');
+    const bare = !line.lyric.trim();                 // 歌詞のない行
+    if (bare) chunk.classList.add('bare');
     // 文字のマス。上の余白も含めてタップできる
     const cols = document.createElement('div'); cols.className = 'cols';
     const track = [];                              // 各マスの幅
@@ -513,7 +516,7 @@ function lineElement(line, n){
     if (marks.length) {
       const space = document.createElement('div'); space.style.height = '60px';
       chunk.append(space);
-      cols.querySelectorAll('button').forEach(b => b.style.minHeight = '30px');
+      cols.querySelectorAll('button').forEach(b => b.style.minHeight = bare ? '12px' : '30px');
     }
     chunk.append(cols, ...marks);
     box.append(chunk);
@@ -642,12 +645,16 @@ function addFront(n){
 }
 $('addFront').onclick = () => addFront(li);
 // 今の行の下に空の行を足して、そこから入力を続ける(歌詞欄にも空の行を入れる)
-$('addLine').onclick = () => {
-  song.splice(li + 1, 0, newLine());
+function insertLine(at){
+  song.splice(at, 0, newLine());
   $('all').value = song.map(l => l.lyric).join('\n');
-  pasted = null;
-  openChord(li + 1, 0);
-};
+  pasted = null; pos = null;                       // 「元に戻す」用の内容を取り直す
+  li = at;
+  openChord(at, 0);
+}
+$('addLine').onclick = () => insertLine(li + 1);
+// 今の行の上に空の行を足す(先頭の行より前にも入れられる)
+$('addAbove').onclick = () => insertLine(li);
 // 次の位置へ。前の空きが終わったら、歌詞の1文字目に移る
 $('next').onclick = () => openChord(li, pos < 0 ? frontKeys(song[li]).find(k => k > pos) ?? 0 : pos + 1);
 function choose(root, type, bass){
