@@ -104,15 +104,15 @@ header h1{flex:1;min-width:0}
 </div>
 <style>
 /* 横16文字ぶんを1段として、コード → 押さえ方 → 歌詞を重ねる */
-.line{margin-top:18px;border-bottom:1px solid var(--line);scroll-margin-top:60px}
-.chunk{position:relative}
+.line{margin-top:0}
+.chunk{position:relative;margin-top:6px;scroll-margin-top:60px}
 /* 行ごとのコピー・貼り付け */
-.tools{display:flex;justify-content:flex-end;gap:8px;padding:4px 0 6px}
-.tools button{min-height:36px;min-width:84px;font-size:13px}
+.tools{display:flex;justify-content:flex-end;gap:8px;padding:2px 0 0}
+.tools button{min-height:32px;min-width:84px;font-size:13px}
 .cols{display:grid;grid-template-columns:repeat(16,minmax(0,1fr))}
 button.col{padding:0;min-width:0;border:0;border-radius:4px;background:none}
-button.col{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-height:34px;font-size:17px;white-space:pre}
-.chunk.has button.col{min-height:76px}
+button.col{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-height:30px;font-size:17px;white-space:pre}
+.chunk.has button.col{min-height:70px}
 .col.cur{background:var(--soft)}
 /* 間隔を広げたマスは、文字をコード名の左端にそろえる */
 button.col.wide{align-items:flex-start;padding-left:3px}
@@ -166,7 +166,7 @@ button:disabled{opacity:.4}
 </style>
 
 <div class="sheet" id="chordSheet" hidden>
-  <div class="row head"><b id="picked"></b><div class="row"><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="addFront">＋空き</button><button id="next">次へ ▶</button></div></div>
+  <div class="row head"><b id="picked"></b><div class="row"><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="addFront">＋空き</button><button id="addLine">＋行</button><button id="next">次へ ▶</button></div></div>
   <p class="hint" id="capoNote"></p>
   <div id="usedBox"><h2>この曲で使ったコード</h2><div class="row" id="used"></div></div>
   <h2>押さえ方(タップで選ぶ)</h2><div class="row" id="shapes"></div>
@@ -511,7 +511,7 @@ function lineElement(line, n){
     cols.style.gridTemplateColumns = track.map(w => `minmax(0,${w.toFixed(3)}fr)`).join(' ');
     // 上から コード・押さえ方 → ストローク → 歌詞 の順にする
     if (marks.length) {
-      const space = document.createElement('div'); space.style.height = '62px';
+      const space = document.createElement('div'); space.style.height = '60px';
       chunk.append(space);
       cols.querySelectorAll('button').forEach(b => b.style.minHeight = '30px');
     }
@@ -530,7 +530,11 @@ function draw(){ drawnWidth = $('score').clientWidth;
   WIDTH = Math.max(8, Math.floor((drawnWidth || Math.min(innerWidth, 480) - 20) / CHAR));
   $('score').replaceChildren(...song.map(lineElement)); touch(); }
 // 編集中の行がパネルに隠れないように、画面の上のほうへ寄せる
-function reveal(){ $('score').children[li]?.scrollIntoView({block:'start'}); }
+function reveal(){
+  const before = $('score').children[Math.max(0, li - 1)];     // ひとつ前の行(最後の段)を上に置く
+  const chunks = before?.querySelectorAll('.chunk');
+  chunks?.[chunks.length - 1].scrollIntoView({block:'start'});
+}
 
 /* ---------- 歌詞の入力 ---------- */
 const stash = new Map();   // 消えた行のコードなどを、歌詞を手がかりに覚えておく
@@ -637,6 +641,13 @@ function addFront(n){
   openChord(n, -1);
 }
 $('addFront').onclick = () => addFront(li);
+// 今の行の下に空の行を足して、そこから入力を続ける(歌詞欄にも空の行を入れる)
+$('addLine').onclick = () => {
+  song.splice(li + 1, 0, newLine());
+  $('all').value = song.map(l => l.lyric).join('\n');
+  pasted = null;
+  openChord(li + 1, 0);
+};
 // 次の位置へ。前の空きが終わったら、歌詞の1文字目に移る
 $('next').onclick = () => openChord(li, pos < 0 ? frontKeys(song[li]).find(k => k > pos) ?? 0 : pos + 1);
 function choose(root, type, bass){
