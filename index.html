@@ -170,6 +170,10 @@ svg text{stroke:none;font-size:7px}
 button:disabled{opacity:.4}
 /* ログイン画面 */
 #loginView input{display:block;box-sizing:border-box;width:100%;margin:8px 0;padding:10px;font:inherit;font-size:16px;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px}
+/* 編集パネルの「そのほかの種類」 */
+#moreTypes{margin-top:6px}
+#moreTypes summary{cursor:pointer;padding:8px 2px;font-size:13px;font-weight:700;color:var(--sub)}
+#typesMore h3{margin:8px 0 4px;font-size:12px;color:var(--sub);font-weight:600}
 /* 自分の押さえ方の入力画面 */
 #voicingEditor{position:fixed;inset:0;z-index:30;box-sizing:border-box;max-width:480px;margin:auto;overflow:auto;overscroll-behavior:contain;background:var(--bg);padding:calc(env(safe-area-inset-top, 0px) + 12px) 12px 40px}
 #voicingEditor[hidden]{display:none}
@@ -209,6 +213,7 @@ button:disabled{opacity:.4}
   <div class="row" id="shapeOps"><button id="addShape">＋自分の形</button><button id="editShape">この形を編集</button></div>
   <h2>よく使うコード(タップで鳴る)</h2><div class="row" id="diatonic"></div>
   <h2>種類を変えて聴き比べる</h2><div class="row" id="types"></div>
+  <details id="moreTypes"><summary>そのほかの種類(6th・9th・テンションなど)</summary><div id="typesMore"></div></details>
   <h2>分数コード(一番低い音を変える)</h2><div class="row" id="basses"></div>
   <h2>ほかのルート音</h2><div class="row" id="roots"></div>
 </div>
@@ -246,7 +251,18 @@ button:disabled{opacity:.4}
 const $ = id => document.getElementById(id);
 const NOTES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 // コードの種類ごとの、ルートから数えた半音の数
-const TYPES = {'':[0,4,7],'m':[0,3,7],'7':[0,4,7,10],'m7':[0,3,7,10],'M7':[0,4,7,11],'sus4':[0,5,7],'add9':[0,4,7,14],'5':[0,7,12],'dim':[0,3,6],'dim7':[0,3,6,9],'sus2':[0,2,7]};
+const TYPES = {'':[0,4,7],'m':[0,3,7],'7':[0,4,7,10],'m7':[0,3,7,10],'M7':[0,4,7,11],'sus4':[0,5,7],'add9':[0,4,7,14],'5':[0,7,12],'dim':[0,3,6],'dim7':[0,3,6,9],'sus2':[0,2,7],'mM7':[0,3,7,11],
+  // そのほかの種類(編集パネルでは「そのほかの種類」にまとめる)
+  '6':[0,4,7,9],'m6':[0,3,7,9],'69':[0,4,7,9,14],'7sus4':[0,5,7,10],'add11':[0,4,7,17],
+  '9':[0,4,7,10,14],'m9':[0,3,7,10,14],'M9':[0,4,7,11,14],'madd9':[0,3,7,14],
+  'm7b5':[0,3,6,10],'aug':[0,4,8],'aug7':[0,4,8,10],'7b5':[0,4,6,10],'7b9':[0,4,7,10,13],'7#9':[0,4,7,10,15],'13':[0,4,7,10,21],
+  'nc':[]};   // nc は N.C.(音を出さない。押さえ方は全部の弦が×)
+// 編集パネルで「そのほかの種類」に並べるコード(見出し, 種類)。基本の種類はいつも見えている
+const MORE_TYPES = [
+  ['6th・サス・add', ['6', 'm6', '69', '7sus4', 'add11']],
+  ['9th系', ['9', 'm9', 'M9', 'madd9']],
+  ['変化・そのほか', ['m7b5', 'aug', 'aug7', '7b5', '7b9', '7#9', '13']]
+];
 // よく使う簡単なコード: [ルート, 種類]
 const COMMON = [[0,''],[2,''],[4,''],[7,''],[9,''],[9,'m'],[2,'m'],[4,'m'],[5,'']];
 // 弾きやすい形のまとまり: [ルート, 弾きにくさ]
@@ -263,7 +279,9 @@ const OPEN = {
   'A':'x02220','Am':'x02210','A7':'x02020','Am7':'x02010','AM7':'x02120','Asus4':'x02230','Aadd9':'x02420',
   'B7':'x21202','Bm7':'x20202',
   'D5':'xx023x','E5':'022xxx','A5':'x022xx',
-  'Asus2':'x02200','Dsus2':'xx0230','Esus2':'024400'
+  'Asus2':'x02200','Dsus2':'xx0230','Esus2':'024400',
+  'AmM7':'x02110','DmM7':'xx0221','EmM7':'021000',
+  'C6':'x32210','C9':'x32333','Cadd11':'x33010','D6':'xx0202','Dm6':'xx0201','D7sus4':'xx0213','G6':'320000','Dm7b5':'xx0111','Bm7b5':'x2323x'
 };
 // 開放弦を使う、もう1つの定番の形(コード名: [[形の名前, 押さえ方], ...])
 const OPEN_ALT = {
@@ -275,8 +293,13 @@ const OPEN_ALT = {
   'Am7':[['開放弦(2)', '002010']]
 };
 // 形をずらして使う型。数字はルートのフレットからの差
-const FORM6 = {'':'022100','m':'022000','7':'020100','m7':'020000','M7':'0x110x','sus4':'022200','add9':'024100','5':'022xxx','dim':'0120xx','sus2':'024400'};
-const FORM5 = {'':'x02220','m':'x02210','7':'x02020','m7':'x02010','M7':'x02120','sus4':'x02230','add9':'x02420','5':'x022xx','dim':'x0121x','sus2':'x02200'};
+const FORM6 = {'':'022100','m':'022000','7':'020100','m7':'020000','M7':'0x110x','sus4':'022200','add9':'024100','5':'022xxx','dim':'0120xx','sus2':'024400','mM7':'021000',
+  // 新しい種類(null は弾かない弦。負の数はルートより低いフレット)
+  'm7b5':[0,null,0,0,-1,null],'7sus4':'020200','6':'022120','aug':'032110','madd9':'022002','9':'020102','7#9':'020103','m6':'022020','69':'022122',
+  'M9':'021102','m9':'020002','add11':'002100','13':'020120','aug7':'030110','7b5':'010130','7b9':'020101'};
+const FORM5 = {'':'x02220','m':'x02210','7':'x02020','m7':'x02010','M7':'x02120','sus4':'x02230','add9':'x02420','5':'x022xx','dim':'x0121x','sus2':'x02200','mM7':'x02110',
+  'm7b5':'x0101x','7sus4':'x02030','6':'x02222','aug':'x03221','madd9':'x02410','9':'x02423','7#9':[null,0,-1,0,1,null],'m6':'x02212','69':'x02422',
+  'M9':[null,0,-1,1,0,null],'m9':[null,0,-2,0,0,null],'add11':'x00220','13':'x02022','aug7':'x03021','7b5':'x0102x','7b9':[null,0,-1,0,-1,null]};
 // dim7 の型: [形の名前, 開放弦の音, 6弦から1弦のルートからの差(null は弾かない弦)]
 const DIM7 = [
   ['6弦ルート', 4, [0, null, -1, 0, -1, null]],
@@ -291,7 +314,7 @@ const SLASH = {
   'A/C#':'x42220','B7/F#':'2x1202'
 };
 // コード名。bass(一番低い音)があれば分数コードにする
-const nameOf = c => NOTES[c.root] + c.type + (c.bass === undefined ? '' : '/' + NOTES[c.bass]);
+const nameOf = c => c.type === 'nc' ? 'N.C.' : NOTES[c.root] + c.type + (c.bass === undefined ? '' : '/' + NOTES[c.bass]);
 // 分数コードの押さえ方の候補を返す
 function slashShapes(root, type, bass){
   const TUNING = [4,9,2,7,11,4];                       // 6弦から1弦の開放弦の音
@@ -346,6 +369,7 @@ function slashShapes(root, type, bass){
 }
 // コードの押さえ方の候補を返す。各候補は6要素の配列(-1 は弾かない弦)
 function builtinShapes(root, type, bass){
+  if (type === 'nc') return [{label:'ミュート', frets:[-1, -1, -1, -1, -1, -1]}];   // N.C.: どの弦も弾かない
   if (bass !== undefined) return slashShapes(root, type, bass);
   const list = [];
   const parse = (text, base) => [...text].map(ch => ch === 'x' ? -1 : Number(ch) + base);
@@ -358,7 +382,11 @@ function builtinShapes(root, type, bass){
     list.push({label, frets:offsets.map(o => o === null ? -1 : at + o)});
   });
   else [[FORM6, 4, '6弦ルート'], [FORM5, 9, '5弦ルート']].forEach(([form, openNote, label]) => {
-    const frets = parse(form[type], (root - openNote + 12) % 12);
+    if (!form[type]) return;                                    // この種類には、この型がない
+    const offsets = typeof form[type] === 'string' ? [...form[type]].map(ch => ch === 'x' ? null : Number(ch)) : form[type];
+    let at = (root - openNote + 12) % 12;                       // ルートのフレット
+    if (offsets.some(o => o !== null && at + o < 0)) at += 12;  // 0より下になるときは1オクターブ上
+    const frets = offsets.map(o => o === null ? -1 : at + o);
     const pressed = frets.filter(f => f > 0);
     const wide = Math.max(...pressed) - Math.min(...pressed) > 3 ? '(指を広げる)' : '';
     if (!list.some(s => s.frets.join() === frets.join())) list.push({label: label + wide, frets});
@@ -866,7 +894,7 @@ function drawChordSheet(){
   $('prev').disabled = prevPos() === null;
   $('delSlot').disabled = !removable();
   drawLineOps();
-  $('capoNote').textContent = capo ? `${capo < 0 ? (capo === -1 ? '半音' : capo === -2 ? '全音' : -capo + '半音') + '下げチューニング' : 'カポ' + capo}: コード名は押さえる形です。実際には ${nameOf({root:(draft.root + capo + 12) % 12, type:draft.type, bass:draft.bass === undefined ? undefined : (draft.bass + capo + 12) % 12})} の高さで鳴ります。` : '';
+  $('capoNote').textContent = capo && draft.type !== 'nc' ? `${capo < 0 ? (capo === -1 ? '半音' : capo === -2 ? '全音' : -capo + '半音') + '下げチューニング' : 'カポ' + capo}: コード名は押さえる形です。実際には ${nameOf({root:(draft.root + capo + 12) % 12, type:draft.type, bass:draft.bass === undefined ? undefined : (draft.bass + capo + 12) % 12})} の高さで鳴ります。` : '';
   $('shapes').replaceChildren(...shapesFor(draft.root, draft.type, draft.bass).map((s, i) => {
     const b = button('', () => { draft.shape = i; play(shapePitches(s.frets)); apply(); }, i === draft.shape ? 'on' : '');
     // 選択中は背景に色が付くので、図は白にする
@@ -874,16 +902,30 @@ function drawChordSheet(){
     if (i === draft.shape) b.querySelector('svg').style.cssText = 'fill:#fff;stroke:#fff';
     return b;
   }));
+  $('addShape').hidden = draft.type === 'nc';               // N.C. には自分の形は要らない
   $('editShape').hidden = !shapesFor(draft.root, draft.type, draft.bass)[draft.shape]?.custom;
   $('diatonic').replaceChildren(...COMMON.map(([root, t]) =>
-    button(NOTES[root] + t, () => choose(root, t), draft.bass === undefined && root === draft.root && t === draft.type ? 'on' : '')));
-  $('types').replaceChildren(...Object.keys(TYPES).map(t => button(NOTES[draft.root] + t, () => choose(draft.root, t), t === draft.type ? 'on' : '')));
+    button(NOTES[root] + t, () => choose(root, t), draft.bass === undefined && root === draft.root && t === draft.type ? 'on' : '')),
+    button('N.C.', () => choose(draft.root, 'nc'), draft.type === 'nc' ? 'on' : ''));   // 音を出さない(全部の弦が×)
+  const plain = draft.type === 'nc' ? '' : draft.type;       // N.C. からルートなどを選んだら、普通のコードに戻す
+  const typeButton = t => button(NOTES[draft.root] + t, () => choose(draft.root, t), t === draft.type ? 'on' : '');
+  const moreList = MORE_TYPES.flatMap(([, list]) => list);
+  // 基本の種類は、見慣れた順に並べる(オブジェクトの順だと数字の 5 や 7 が先頭に来てしまう)
+  const basic = ['', 'm', '7', 'm7', 'M7', 'mM7', 'sus4', 'sus2', 'add9', '5', 'dim', 'dim7'];
+  $('types').replaceChildren(...basic.map(typeButton));
+  // そのほかの種類は、見出しごとに並べる。今選んでいる種類がここにあれば、開いておく
+  $('typesMore').replaceChildren(...MORE_TYPES.flatMap(([title, list]) => {
+    const head = document.createElement('h3'); head.textContent = title;
+    const row = document.createElement('div'); row.className = 'row'; row.append(...list.map(typeButton));
+    return [head, row];
+  }));
+  if (moreList.includes(draft.type)) $('moreTypes').open = true;
   // 分数コード: 一番低い音を選ぶ(ルートと同じ音は「なし」と同じなので出さない)
   $('basses').replaceChildren(
-    button('なし', () => choose(draft.root, draft.type), draft.bass === undefined ? 'on' : ''),
+    button('なし', () => choose(draft.root, plain), draft.bass === undefined && draft.type !== 'nc' ? 'on' : ''),
     ...NOTES.map((n, r) => r === draft.root ? '' :
-      button('/' + n, () => choose(draft.root, draft.type, r), r === draft.bass ? 'on' : '')));
-  $('roots').replaceChildren(...NOTES.map((n, r) => button(n, () => choose(r, draft.type), r === draft.root ? 'on' : '')));
+      button('/' + n, () => choose(draft.root, plain, r), r === draft.bass ? 'on' : '')));
+  $('roots').replaceChildren(...NOTES.map((n, r) => button(n, () => choose(r, plain), r === draft.root && draft.type !== 'nc' ? 'on' : '')));
 }
 // 消した後も元に戻せるように、パネルは開いたままにする
 $('del').onclick = () => { delete song[li].chords[pos]; pasted = null; drawChordSheet(); draw(); };
@@ -1608,7 +1650,7 @@ $('file').onchange = async () => {
     list = Object.entries(json.songs).filter(([id, d]) => /^[A-Za-z0-9_]+$/.test(id) && validSong(d));
     // 自分の押さえ方(以前に書き出したファイルにはない)
     voicingList = Object.entries(json.voicings || {}).filter(([id, d]) => /^[A-Za-z0-9_]+$/.test(id)
-      && typeof d?.key === 'string' && /^\d{1,2}:[A-Za-z0-9]*:\d{0,2}$/.test(d.key) && typeof d.label === 'string' && isFrets(d.frets));
+      && typeof d?.key === 'string' && /^\d{1,2}:[A-Za-z0-9#]*:\d{0,2}$/.test(d.key) && typeof d.label === 'string' && isFrets(d.frets));
     // 以前に書き出したファイルには、セットリストがない
     setList = Object.entries(json.setlists || {}).filter(([id, d]) => /^[A-Za-z0-9_]+$/.test(id)
       && typeof d?.name === 'string' && Array.isArray(d.songs) && d.songs.every(x => typeof x === 'string'));
