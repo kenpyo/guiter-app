@@ -211,11 +211,10 @@ button:disabled{opacity:.4}
   <div id="usedBox"><h2>この曲で使ったコード</h2><div class="row" id="used"></div></div>
   <h2>押さえ方(タップで選ぶ)</h2><div class="row" id="shapes"></div>
   <div class="row" id="shapeOps"><button id="addShape">＋自分の形</button><button id="editShape">この形を編集</button></div>
-  <h2>よく使うコード(タップで鳴る)</h2><div class="row" id="diatonic"></div>
+  <h2>ルート音を選ぶ(タップで鳴る)</h2><div class="row" id="roots"></div>
   <h2>種類を変えて聴き比べる</h2><div class="row" id="types"></div>
   <details id="moreTypes"><summary>そのほかの種類(6th・9th・テンションなど)</summary><div id="typesMore"></div></details>
   <h2>分数コード(一番低い音を変える)</h2><div class="row" id="basses"></div>
-  <h2>ほかのルート音</h2><div class="row" id="roots"></div>
 </div>
 
 <div id="voicingEditor" hidden>
@@ -263,8 +262,6 @@ const MORE_TYPES = [
   ['9th系', ['9', 'm9', 'M9', 'madd9']],
   ['変化・そのほか', ['m7b5', 'aug', 'aug7', '7b5', '7b9', '7#9', '13']]
 ];
-// よく使う簡単なコード: [ルート, 種類]
-const COMMON = [[0,''],[2,''],[4,''],[7,''],[9,''],[9,'m'],[2,'m'],[4,'m'],[5,'']];
 // 弾きやすい形のまとまり: [ルート, 弾きにくさ]
 const FAMILIES = {major:[[0,0],[7,0],[2,1],[9,2],[4,2]], minor:[[9,0],[4,0],[2,2]]};
 
@@ -781,7 +778,7 @@ function openChord(n, i){
   li = n; pos = i; calmLine(); calmSlot();
   // 入力済みの位置なら、そのコードと押さえ方を選んだ状態で開く
   const c = song[n].chords[i];
-  if (c) draft = draftOf(c);
+  draft = c ? draftOf(c) : {root:draft.root, type:'', shape:0};   // 空の位置は、前の種類を引き継がない(ルートだけ残す)
   show('chordSheet'); drawChordSheet(); fitPadding(); draw(); reveal();
 }
 // 位置 k の前(after が true なら後ろ)に空きを1つ作って、そこを編集する
@@ -904,9 +901,6 @@ function drawChordSheet(){
   }));
   $('addShape').hidden = draft.type === 'nc';               // N.C. には自分の形は要らない
   $('editShape').hidden = !shapesFor(draft.root, draft.type, draft.bass)[draft.shape]?.custom;
-  $('diatonic').replaceChildren(...COMMON.map(([root, t]) =>
-    button(NOTES[root] + t, () => choose(root, t), draft.bass === undefined && root === draft.root && t === draft.type ? 'on' : '')),
-    button('N.C.', () => choose(draft.root, 'nc'), draft.type === 'nc' ? 'on' : ''));   // 音を出さない(全部の弦が×)
   const plain = draft.type === 'nc' ? '' : draft.type;       // N.C. からルートなどを選んだら、普通のコードに戻す
   const typeButton = t => button(NOTES[draft.root] + t, () => choose(draft.root, t), t === draft.type ? 'on' : '');
   const moreList = MORE_TYPES.flatMap(([, list]) => list);
@@ -925,7 +919,9 @@ function drawChordSheet(){
     button('なし', () => choose(draft.root, plain), draft.bass === undefined && draft.type !== 'nc' ? 'on' : ''),
     ...NOTES.map((n, r) => r === draft.root ? '' :
       button('/' + n, () => choose(draft.root, plain, r), r === draft.bass ? 'on' : '')));
-  $('roots').replaceChildren(...NOTES.map((n, r) => button(n, () => choose(r, plain), r === draft.root && draft.type !== 'nc' ? 'on' : '')));
+  // ルート音を選ぶと、まず種類なし(普通のメジャー)のコードになる。種類は、そのあとで選ぶ
+  $('roots').replaceChildren(...NOTES.map((n, r) => button(n, () => choose(r, ''), r === draft.root && draft.type !== 'nc' ? 'on' : '')),
+    button('N.C.', () => choose(draft.root, 'nc'), draft.type === 'nc' ? 'on' : ''));   // 音を出さない(全部の弦が×)
 }
 // 消した後も元に戻せるように、パネルは開いたままにする
 $('del').onclick = () => { delete song[li].chords[pos]; pasted = null; drawChordSheet(); draw(); };
