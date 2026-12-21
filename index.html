@@ -102,6 +102,7 @@ header button{padding:4px 8px;white-space:nowrap}
 <div id="meta">
   <div class="row" style="flex-wrap:nowrap"><input id="title" aria-label="曲名" placeholder="曲名"></div>
   <div class="row" style="margin-top:6px"><input id="artist" aria-label="アーティスト名" placeholder="アーティスト名"></div>
+  <p class="hint" id="dupWarn" role="alert" hidden style="color:#c0392b;font-weight:700"></p>
   <div class="row" style="margin-top:6px"><button id="findCapo">カポ位置を調べる</button></div>
 </div>
 <div class="row" style="margin-top:8px;justify-content:space-between">
@@ -1314,8 +1315,33 @@ const makeId = () => 's' + Date.now().toString(36) + Math.random().toString(36).
 // 今の画面の内容を、保存する形にする
 const snapshot = () => JSON.stringify({title:$('title').value, artist:$('artist').value, lines:song, key, capo, speed, rate});
 
+// 曲名とアーティスト名がどちらも同じ曲を探す(全角半角・大文字小文字・ひらがなカタカナ・空白は同じとみなす)。曲名が空のときは重複にしない
+const songKey = (title, artist) => {
+  const clean = t => normalize(t).replace(/\s+/g, '');
+  return clean(title) ? clean(title) + '|' + clean(artist) : '';
+};
+function findDup(id, title, artist){
+  const k = songKey(title, artist);
+  if (!k) return null;
+  return [...library].find(([i, d]) => i !== id && songKey(d.title, d.artist) === k)?.[0] || null;
+}
+// 以前から重複していた曲は、そのままなら保存できる(題名かアーティスト名を変えたときだけ止める)
+const dupOf = (id, title, artist) => {
+  const old = library.get(id);
+  if (old && songKey(old.title, old.artist) === songKey(title, artist)) return null;
+  return findDup(id, title, artist);
+};
+// 曲名・アーティスト名の下に、重複の注意を出す
+function checkDup(){
+  const dup = songId && dupOf(songId, $('title').value, $('artist').value);
+  const warn = $('dupWarn');
+  warn.hidden = !dup;
+  if (dup) warn.textContent = `同じ曲名・アーティスト名の曲がすでにあります(${library.get(dup).title}${library.get(dup).artist ? ' / ' + library.get(dup).artist : ''})。どちらかを変えるまで、この曲は保存されません。`;
+  return !!dup;
+}
 // 内容が変わっていたら、少し待ってから保存する
 function touch(){
+  checkDup();
   if (!songId || snapshot() === saved) return;
   clearTimeout(timer);
   status(songs ? '保存待ち…' : '保存先に接続していません');
@@ -1325,6 +1351,7 @@ function save(){
   clearTimeout(timer);
   const now = snapshot(), id = songId;
   if (!id || now === saved) return;
+  if (checkDup()) return status('同じ曲名・アーティスト名の曲があるので、保存していません。');   // 重複は保存しない
   saved = now;
   const data = {...JSON.parse(now), updated:Date.now()};
   library.set(id, data); drawList();
@@ -1547,6 +1574,7 @@ function load(id, data){
   setSpeed(d.speed || 20);
   stash.clear(); copied = pasted = null; show(''); drawKey(); draw();
   songId = id; saved = snapshot();
+  checkDup();
 }
 $('title').oninput = $('artist').oninput = () => touch();
 $('search').oninput = () => drawList();
@@ -1654,7 +1682,16 @@ $('file').onchange = async () => {
     return status('このファイルは読み込めません。書き出した mimicopy-songs.json を選んでください。');
   }
   // 同じ曲がすでにあり、そちらが新しいか同じなら上書きしない
-  const fresh = list.filter(([id, d]) => !(library.get(id)?.updated >= d.updated));
+  const fresh0 = list.filter(([id, d]) => !(library.get(id)?.updated >= d.updated));
+  // 曲名・アーティスト名が同じ別の曲(すでにある曲、またはファイルの中の先の曲)は、取り込まない
+  const taken = new Map([...library].map(([i, d]) => [songKey(d.title, d.artist), i]));
+  const skippedDup = [], fresh = [];
+  fresh0.forEach(([id, d]) => {
+    const k = songKey(d.title, d.artist), owner = k && taken.get(k);
+    if (owner && owner !== id) return skippedDup.push(id);
+    if (k) taken.set(k, id);
+    fresh.push([id, d]);
+  });
   status(`${fresh.length}曲を読み込み中…`);
   try {
     await Promise.all(fresh.map(([id, d]) => songs.doc(id).set({...d, updated:d.updated || Date.now()})));
@@ -1662,7 +1699,7 @@ $('file').onchange = async () => {
       .map(([id, d]) => voicingStore.doc(id).set({...d, created:d.created || Date.now(), updated:d.updated || Date.now()})));
     await Promise.all(setList.filter(([id, d]) => !(sets.get(id)?.updated >= d.updated))
       .map(([id, d]) => setsStore.doc(id).set({...d, created:d.created || Date.now(), updated:d.updated || Date.now()})));
-    status(`${fresh.length}曲を読み込みました。(変更のない${list.length - fresh.length}曲は省きました)`);
+    status(`${fresh.length}曲を読み込みました。(変更のない${list.length - fresh0.length}曲${skippedDup.length ? `、同じ曲名・アーティスト名の${skippedDup.length}曲` : ''}は省きました)`);
   } catch (e) {
     status('読み込みに失敗しました(' + (e.code || e.message) + ')。');
   }
