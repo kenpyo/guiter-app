@@ -109,6 +109,7 @@ header button{padding:4px 8px;white-space:nowrap}
   <div class="row"><button id="capoDown" aria-label="カポを下げる">−</button><b id="capoText">カポ 0</b><button id="capoUp" aria-label="カポを上げる">＋</button></div>
 </div>
 <div id="editor">
+<div class="row" style="margin-bottom:6px"><button id="openImport">他のアプリの譜面を貼り付けて取り込む</button><button id="undoImport" hidden>取り込みを取り消す</button></div>
 <textarea id="all" rows="5" aria-label="歌詞" placeholder="ここに歌詞をまとめて入力・貼り付け"></textarea>
 <p class="hint">歌詞の文字(またはその上)をタップするとコードを置けます。</p>
 </div>
@@ -126,7 +127,7 @@ button.col{display:flex;flex-direction:column;justify-content:flex-end;align-ite
 /* 文字は常にマスの左に置く(コードでマスが広がっても、自分の文字は動かさない) */
 /* パネルの「+空き」「次へ」 */
 #moveRow{width:100%;flex-wrap:nowrap}
-#prev,#next{flex:1;font-weight:bold}
+#moveRow button{flex:1;font-weight:bold}
 /* 空き・行の操作: 左に名前、右にボタンを並べる */
 #ops{display:grid;grid-template-columns:30px 1fr;gap:6px 6px;align-items:center;margin-top:8px}
 .opLabel{font-size:12px;color:var(--sub)}
@@ -168,6 +169,8 @@ svg text{stroke:none;font-size:7px}
 /* 画面下から出るパネル */
 .sheet{z-index:3;position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:auto;max-height:50vh;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:var(--card);border:1px solid var(--acc);border-radius:16px 16px 0 0;padding:12px 12px 20px}
 .sheet[hidden]{display:none}
+#moveRow button,.head .mini{padding:3px 7px;font-size:12px;min-height:0}
+#moveRow{gap:4px}
 #modeRow{margin:10px 0 4px}
 #kbShow{display:flex;align-items:baseline;gap:10px;min-height:34px;padding:4px 10px;margin:6px 0;border:1px solid var(--line,#888);border-radius:10px}
 #kbText{font-size:22px;letter-spacing:.5px;min-width:1ch}
@@ -186,6 +189,11 @@ button:disabled{opacity:.4}
 /* 自分の押さえ方の入力画面 */
 #voicingEditor{position:fixed;inset:0;z-index:30;box-sizing:border-box;max-width:480px;margin:auto;overflow:auto;overscroll-behavior:contain;background:var(--bg);padding:calc(env(safe-area-inset-top, 0px) + 12px) 12px 40px}
 #voicingEditor[hidden]{display:none}
+#importBox{position:fixed;inset:0;z-index:30;box-sizing:border-box;max-width:480px;margin:auto;overflow:auto;overscroll-behavior:contain;background:var(--bg);padding:calc(env(safe-area-inset-top, 0px) + 12px) 12px 40px}
+#importBox[hidden]{display:none}
+#impText{display:block;box-sizing:border-box;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;font:14px ui-monospace,Menlo,monospace;white-space:pre;overflow:auto}
+#impPreview{white-space:pre-wrap;word-break:break-all;font:14px ui-monospace,Menlo,monospace;line-height:1.7;margin:0;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+#importBox select{padding:8px;border-radius:8px;font:15px system-ui,sans-serif}
 #voicingEditor input{display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;font:16px system-ui,sans-serif}
 #vDiagram{display:flex;justify-content:center;margin:8px 0}
 #vGrid{display:grid;grid-template-columns:40px repeat(7,1fr);gap:4px;align-items:center;margin-top:6px}
@@ -209,8 +217,7 @@ button:disabled{opacity:.4}
 </style>
 
 <div class="sheet" id="chordSheet" hidden>
-  <div class="row head"><b id="picked"></b><div class="row"><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="prev">◀ 前へ</button><button id="next">次へ ▶</button></div></div>
-  <div class="row" id="modeRow"><span class="opLabel">入力方法</span><button id="modeTap">タップで選ぶ</button><button id="modeKb">キーボード</button></div>
+  <div class="row head"><b id="picked"></b><div class="row"><button id="modeTap" class="mini">タップ</button><button id="modeKb" class="mini">キーボード</button><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="prev">◀ 前へ</button><button id="next">次へ ▶</button><button id="up">▲ 上へ</button><button id="down">▼ 下へ</button></div></div>
   <div id="kbBox" hidden>
     <div id="kbShow"><b id="kbText"></b><span id="kbInfo"></span></div>
     <div id="kbKeys"></div>
@@ -233,6 +240,15 @@ button:disabled{opacity:.4}
   </div>
 </div>
 
+<div id="importBox" hidden>
+  <div class="row" style="justify-content:space-between"><b>譜面を貼り付けて取り込む</b><button id="impClose">閉じる</button></div>
+  <p class="hint">コードが歌詞の上に並んだ形式や、[Am]歌詞 の形式(ChordPro)を貼り付けられます。歌詞はご自身で用意したものを貼ってください。コード名だけの並びも貼れます。</p>
+  <textarea id="impText" rows="9" aria-label="貼り付ける譜面" placeholder="ここに貼り付け" spellcheck="false"></textarea>
+  <p class="hint" id="impSummary"></p>
+  <div class="row"><select id="impMode" aria-label="取り込み方"><option value="replace">いまの曲の内容を置き換える</option><option value="append">いまの曲の最後に足す</option></select><button id="impGo" class="on">取り込む</button></div>
+  <h2>取り込み結果の確認([ ]がコードの位置)</h2>
+  <pre id="impPreview"></pre>
+</div>
 <div id="voicingEditor" hidden>
   <div class="row" style="justify-content:space-between"><b id="vTitle"></b><button id="vClose">閉じる</button></div>
   <div id="vDiagram"></div>
@@ -866,6 +882,13 @@ $('addAbove').onclick = () => insertLine(li);
 // 前の位置へ。歌詞の前の空きがあれば、そこへ戻る
 const prevPos = () => pos > 0 ? pos - 1 : frontKeys(song[li]).includes(pos - 1) ? pos - 1 : null;
 $('prev').onclick = () => { const to = prevPos(); if (to !== null) openChord(li, to); };
+// 上の行・下の行の、同じ文字の位置へ移る(行の文字数をこえるときは、最後の文字)
+const moveLine = d => {
+  const n = li + d; if (n < 0 || n >= song.length) return;
+  openChord(n, Math.max(0, Math.min(pos, [...song[n].lyric].length - 1)));
+};
+$('up').onclick = () => moveLine(-1);
+$('down').onclick = () => moveLine(1);
 $('next').onclick = () => openChord(li, pos < 0 ? frontKeys(song[li]).find(k => k > pos) ?? 0 : pos + 1);
 function choose(root, type, bass){
   draft = {root, type, bass, shape:0};
@@ -981,7 +1004,7 @@ const KB_KEYS = [
   ...'ABCDEFG'.split('').map(c => [c, c]), ['⌫', '\b'],
   ['#', '#'], ['b', 'b'], ['m', 'm'], ['M', 'M'], ['sus', 'sus'], ['add', 'add'], ['dim', 'dim'], ['aug', 'aug'],
   ['2', '2'], ['4', '4'], ['5', '5'], ['6', '6'], ['7', '7'], ['9', '9'], ['11', '11'], ['13', '13'],
-  ['/', '/'], ['(', '('], [')', ')'], ['N.C.', 'N.C.'], ['全消去', '\f'], ['◀', '\x01'], ['次へ ▶', '\x02', 'wide']
+  ['/', '/'], ['(', '('], [')', ')'], ['N.C.', 'N.C.'], ['消去', '\f']
 ];
 let kbMode = false, kbText = '', kbFresh = true, kbTyping = false;
 try { kbMode = localStorage.getItem('kbMode') === '1'; } catch (e) {}
@@ -989,6 +1012,8 @@ try { kbMode = localStorage.getItem('kbMode') === '1'; } catch (e) {}
 function kbPress(k){
   if (k === '\x01') { $('prev').click(); return; }
   if (k === '\x02') { $('next').click(); return; }
+  if (k === '\x03') { $('up').click(); return; }
+  if (k === '\x04') { $('down').click(); return; }
   if (k === '\f') kbText = '';
   else if (k === '\b') kbText = kbText.slice(0, -1);
   else {
@@ -1027,12 +1052,152 @@ $('kbKeys').replaceChildren(...KB_KEYS.map(([label, k, cls]) => button(label, ()
 document.addEventListener('keydown', e => {
   if (!kbMode || $('chordSheet').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
-  const map = {Backspace:'\b', Enter:'\x02', ArrowRight:'\x02', ArrowLeft:'\x01', Escape:'\f', s:'sus', a:'add', d:'dim', u:'aug', n:'N.C.'};
+  const map = {Backspace:'\b', Enter:'\x02', ArrowRight:'\x02', ArrowLeft:'\x01', ArrowUp:'\x03', ArrowDown:'\x04', Escape:'\f', s:'sus', a:'add', d:'dim', u:'aug', n:'N.C.'};
   const k = map[e.key] ?? (/^[A-G#bmM0-9/()]$/.test(e.key) ? e.key : null);
   if (k === null) return;
   e.preventDefault();
   kbPress(k);
 });
+
+/* ---------- 貼り付けの取り込み ---------- */
+let impBackup = null;                              // 取り込む前の内容(取り消し用)
+// 文字の表示幅(全角は2、半角は1)。コードが歌詞の上に並ぶ形式の、桁合わせに使う
+const colWidth = ch => /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6]/.test(ch) ? 2 : 1;
+// コード名の形をしているか(読めない種類でも、コード行だと判断するため)
+const LOOKS_CHORD = /^[A-G][#b♯♭]?[A-Za-z0-9#♯♭+\-°ø△Δ()\/.]*$|^N\.?C\.?$/;
+const chordObj = r => {
+  const root = r.root ?? 0, shape = shapesFor(root, r.type, r.bass)[0];
+  const c = {root, type:r.type, label:shape.label};
+  if (r.bass !== undefined) c.bass = r.bass;
+  return c;
+};
+// 貼り付けた文章を読んで、行の一覧にする
+// 戻り値: {lines:[{lyric, chords}], title, artist, capo, bad:[読めなかったコード名]}
+function parsePaste(text){
+  const out = {lines:[], bad:[]};
+  const src = text.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n');
+  // コード行: 空白と | で区切った語がすべてコード名の形で、1つ以上が読める行
+  const chordLine = line => {
+    const toks = [...line.matchAll(/[^\s|]+/g)].filter(m => !/^[-–—→%x×0-9.:]+$/.test(m[0]));   // 区切りや繰り返し記号は読み飛ばす
+    if (!toks.length || !toks.every(m => LOOKS_CHORD.test(m[0]))) return null;
+    const ok = toks.filter(m => parseChord(m[0]));
+    if (!ok.length) return null;
+    toks.filter(m => !parseChord(m[0])).forEach(m => out.bad.push(m[0]));
+    return ok.map(m => ({col:m.index, r:parseChord(m[0])}));
+  };
+  const push = (lyric, chords) => out.lines.push({lyric, chords});
+  for (let n = 0; n < src.length; n++) {
+    const line = src[n].replace(/\s+$/, '');
+    // ChordPro の指示行: {title: 曲名} など
+    const dir = line.match(/^\{\s*(\w+)\s*:\s*(.*?)\s*\}$/);
+    if (dir) {
+      const k = dir[1].toLowerCase();
+      if (k === 'title' || k === 't') out.title = dir[2];
+      else if (k === 'artist' || k === 'subtitle' || k === 'st') out.artist = dir[2];
+      else if (k === 'capo' && /^-?\d+$/.test(dir[2])) out.capo = +dir[2];
+      continue;
+    }
+    if (/^\{.*\}$/.test(line)) continue;
+    if (line.trim() === '') { push('', {}); continue; }
+    // ChordPro: [Am]歌詞 の形。読めない [ ] は、歌詞の一部(見出しなど)として残す
+    if (/\[[^\]]+\]/.test(line) && [...line.matchAll(/\[([^\]]+)\]/g)].some(m => parseChord(m[1]))) {
+      const chars = [], chords = {};
+      let last = -1;
+      line.split(/(\[[^\]]+\])/).forEach(part => {
+        const m = part.match(/^\[([^\]]+)\]$/), r = m && parseChord(m[1]);
+        if (r) {
+          if (chars.length <= last) chars.push(' ');       // 同じ位置に続けて並ぶコードは、空白を挟んで置く
+          last = chars.length; chords[last] = chordObj(r);
+        } else {
+          if (m && LOOKS_CHORD.test(m[1])) out.bad.push(m[1]);
+          chars.push(...(m && LOOKS_CHORD.test(m[1]) ? [] : part));
+        }
+      });
+      while (chars.length <= last) chars.push(' ');         // 行末のコードを置く場所
+      push(chars.join(''), chords);
+      continue;
+    }
+    // コードが歌詞の上に並ぶ形式、またはコード名だけの行
+    const cl = chordLine(line);
+    if (cl) {
+      const next = src[n + 1] === undefined ? '' : src[n + 1].replace(/\s+$/, '');
+      const hasLyric = next.trim() !== '' && !chordLine(next) && !/^\{.*\}$/.test(next) && !/\[[^\]]+\]/.test(next);
+      const chars = hasLyric ? [...next] : [], chords = {};
+      if (hasLyric) {
+        n++;
+        // 歌詞の各文字の、桁の始まり
+        const start = []; let w = 0;
+        chars.forEach(ch => { start.push(w); w += colWidth(ch); });
+        let last = -1;
+        cl.forEach(({col, r}) => {
+          let i = 0, best = 1e9;
+          start.forEach((s0, k) => { if (Math.abs(s0 - col) < best) { best = Math.abs(s0 - col); i = k; } });
+          if (col > w) i = chars.length;                      // 歌詞より右にあるコードは、行の後ろに置く
+          i = Math.max(i, last + 1);
+          while (chars.length <= i) chars.push(' ');
+          last = i; chords[i] = chordObj(r);
+        });
+      } else {
+        // 歌詞のない行(イントロなど)は、コードの数だけ空白を置く
+        cl.forEach(({r}, i) => { chars.push(' '); chords[i] = chordObj(r); });
+      }
+      push(chars.join(''), chords);
+      continue;
+    }
+    push(line, {});                                           // ふつうの歌詞や見出し
+  }
+  // 先頭と末尾の空行を落とし、続く空行は1行にまとめる
+  const res = [];
+  out.lines.forEach(l => { if (l.lyric === '' && (!res.length || res[res.length - 1].lyric === '' && !Object.keys(res[res.length - 1].chords).length)) return; res.push(l); });
+  while (res.length && res[res.length - 1].lyric === '') res.pop();
+  out.lines = res;
+  return out;
+}
+// 確認用に、コードを [ ] で歌詞に差し込んだ文字にする
+const previewOf = lines => lines.map(l => [...l.lyric].map((ch, i) => (l.chords[i] ? '[' + nameOf(l.chords[i]) + ']' : '') + ch).join('')).join('\n');
+let impResult = null;
+function impDraw(){
+  impResult = parsePaste($('impText').value);
+  const n = impResult.lines.length, k = impResult.lines.reduce((a, l) => a + Object.keys(l.chords).length, 0);
+  $('impSummary').textContent = !$('impText').value.trim() ? '' : `${n}行、コード${k}個を読み取りました。` +
+    (impResult.bad.length ? `読めなかったコード: ${[...new Set(impResult.bad)].join(' ')}` : '');
+  $('impPreview').textContent = previewOf(impResult.lines);
+  $('impGo').disabled = !n;
+}
+$('openImport').onclick = () => {
+  const has = song.some(l => l.lyric !== '' || hasData(l));
+  $('impMode').value = has ? 'append' : 'replace';
+  $('impText').value = ''; impDraw(); $('importBox').hidden = false;
+};
+$('impClose').onclick = () => $('importBox').hidden = true;
+$('impText').oninput = impDraw;
+$('impGo').onclick = () => {
+  if (!impResult || !impResult.lines.length) return;
+  impBackup = {lines:structuredClone(song), title:$('title').value, artist:$('artist').value, capo};
+  const add = structuredClone(impResult.lines);
+  if ($('impMode').value === 'replace') song.splice(0, song.length, ...add);
+  else {
+    // 足すときは、いまの最後の空行を落として、1行あけてから続ける
+    while (song.length > 1 && song[song.length - 1].lyric === '' && !hasData(song[song.length - 1])) song.pop();
+    if (song.some(l => l.lyric !== '' || hasData(l))) song.push(newLine());
+    song.push(...add);
+  }
+  if (!song.length) song.push(newLine());
+  if (impResult.title && !$('title').value.trim()) $('title').value = impResult.title;
+  if (impResult.artist && !$('artist').value.trim()) $('artist').value = impResult.artist;
+  if (impResult.capo !== undefined && capo === 0) { capo = Math.min(9, Math.max(-3, impResult.capo)); $('capoText').textContent = capoLabel(capo); }
+  stash.clear(); copied = pasted = null; renderLyrics(); show(''); draw(); touch(); checkDup();
+  $('undoImport').hidden = false; $('importBox').hidden = true;
+  status(`${add.length}行を取り込みました`);
+};
+$('undoImport').onclick = () => {
+  if (!impBackup) return;
+  song.splice(0, song.length, ...impBackup.lines);
+  $('title').value = impBackup.title; $('artist').value = impBackup.artist; capo = impBackup.capo; $('capoText').textContent = capoLabel(capo);
+  impBackup = null; $('undoImport').hidden = true;
+  stash.clear(); copied = pasted = null; renderLyrics(); show(''); draw(); touch(); checkDup();
+  status('取り込みを取り消しました');
+};
 
 // 消した後も元に戻せるように、パネルは開いたままにする
 $('del').onclick = () => { delete song[li].chords[pos]; pasted = null; drawChordSheet(); draw(); };
@@ -1407,7 +1572,7 @@ $('score').addEventListener('click', () => { if (rec) tapRecord(); else if (play
 /* ---------- パネルの外をタップしたら閉じる ---------- */
 document.addEventListener('click', e => {
   if (!document.querySelector('.sheet:not([hidden])')) return;
-  if (e.target.closest('.sheet, [data-keep], #voicingEditor')) return;
+  if (e.target.closest('.sheet, [data-keep], #voicingEditor, #importBox')) return;
   // それ以外の場所はパネルを閉じる(押したボタンはそのまま動く)
   show(''); draw();
 }, true);
@@ -1692,6 +1857,7 @@ function load(id, data){
   rate = d.rate || 100;
   setSpeed(d.speed || 20);
   stash.clear(); copied = pasted = null; show(''); drawKey(); draw();
+  $('undoImport').hidden = true; impBackup = null;
   songId = id; saved = snapshot();
   checkDup();
 }
