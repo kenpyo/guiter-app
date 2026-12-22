@@ -1331,11 +1331,17 @@ const dupOf = (id, title, artist) => {
   if (old && songKey(old.title, old.artist) === songKey(title, artist)) return null;
   return findDup(id, title, artist);
 };
-// 曲名・アーティスト名の下に、重複の注意を出す
+// 曲名・アーティスト名・歌詞(とコード)がすべて空かどうか
+const isBlankSong = d => !(d.title || '').trim() && !(d.artist || '').trim()
+  && d.lines.every(l => !(l.lyric || '').trim() && !Object.keys(l.chords || {}).length);
+// 曲名・アーティスト名の下に、保存できない理由(重複・空)の注意を出す
 function checkDup(){
   const dup = songId && dupOf(songId, $('title').value, $('artist').value);
   const warn = $('dupWarn');
-  warn.hidden = !dup;
+  // いちど保存した曲を全部消したときだけ知らせる(新しい曲を開いただけのときは何も出さない)
+  const blank = !!songId && library.has(songId) && isBlankSong({title:$('title').value, artist:$('artist').value, lines:song});
+  warn.hidden = !dup && !blank;
+  if (blank && !dup) warn.textContent = '曲名・アーティスト名・歌詞がすべて空なので、保存されません。前の内容が残ります。';
   if (dup) warn.textContent = `同じ曲名・アーティスト名の曲がすでにあります(${library.get(dup).title}${library.get(dup).artist ? ' / ' + library.get(dup).artist : ''})。どちらかを変えるまで、この曲は保存されません。`;
   return !!dup;
 }
@@ -1351,6 +1357,9 @@ function save(){
   clearTimeout(timer);
   const now = snapshot(), id = songId;
   if (!id || now === saved) return;
+  if (isBlankSong({title:$('title').value, artist:$('artist').value, lines:song})) {      // 空の曲は保存しない
+    checkDup(); return status('曲名・アーティスト名・歌詞がすべて空なので、保存していません。');
+  }
   if (checkDup()) return status('同じ曲名・アーティスト名の曲があるので、保存していません。');   // 重複は保存しない
   saved = now;
   const data = {...JSON.parse(now), updated:Date.now()};
@@ -1682,7 +1691,7 @@ $('file').onchange = async () => {
     return status('このファイルは読み込めません。書き出した mimicopy-songs.json を選んでください。');
   }
   // 同じ曲がすでにあり、そちらが新しいか同じなら上書きしない
-  const fresh0 = list.filter(([id, d]) => !(library.get(id)?.updated >= d.updated));
+  const fresh0 = list.filter(([id, d]) => !(library.get(id)?.updated >= d.updated) && !isBlankSong(d));   // 空の曲は取り込まない
   // 曲名・アーティスト名が同じ別の曲(すでにある曲、またはファイルの中の先の曲)は、取り込まない
   const taken = new Map([...library].map(([i, d]) => [songKey(d.title, d.artist), i]));
   const skippedDup = [], fresh = [];
@@ -1699,7 +1708,7 @@ $('file').onchange = async () => {
       .map(([id, d]) => voicingStore.doc(id).set({...d, created:d.created || Date.now(), updated:d.updated || Date.now()})));
     await Promise.all(setList.filter(([id, d]) => !(sets.get(id)?.updated >= d.updated))
       .map(([id, d]) => setsStore.doc(id).set({...d, created:d.created || Date.now(), updated:d.updated || Date.now()})));
-    status(`${fresh.length}曲を読み込みました。(変更のない${list.length - fresh0.length}曲${skippedDup.length ? `、同じ曲名・アーティスト名の${skippedDup.length}曲` : ''}は省きました)`);
+    status(`${fresh.length}曲を読み込みました。(変更のない・空の${list.length - fresh0.length}曲${skippedDup.length ? `、同じ曲名・アーティスト名の${skippedDup.length}曲` : ''}は省きました)`);
   } catch (e) {
     status('読み込みに失敗しました(' + (e.code || e.message) + ')。');
   }
