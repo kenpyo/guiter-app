@@ -103,13 +103,13 @@ header button{padding:4px 8px;white-space:nowrap}
   <div class="row" style="flex-wrap:nowrap"><input id="title" aria-label="曲名" placeholder="曲名"></div>
   <div class="row" style="margin-top:6px"><input id="artist" aria-label="アーティスト名" placeholder="アーティスト名"></div>
   <p class="hint" id="dupWarn" role="alert" hidden style="color:#c0392b;font-weight:700"></p>
-  <div class="row" style="margin-top:6px"><button id="findCapo">カポ位置を調べる</button></div>
+  <div class="row" id="toolRow" style="margin-top:6px"><button id="findCapo">キーを調べる</button><button id="openImport">譜面を取り込む</button><button id="openQueue">コード進行を入力</button></div>
 </div>
 <div class="row" style="margin-top:8px;justify-content:space-between">
   <div class="row"><button id="capoDown" aria-label="カポを下げる">−</button><b id="capoText">カポ 0</b><button id="capoUp" aria-label="カポを上げる">＋</button></div>
 </div>
 <div id="editor">
-<div class="row" style="margin-bottom:6px"><button id="openImport">他のアプリの譜面を貼り付けて取り込む</button><button id="openQueue">コード進行を順番に置く</button><button id="undoImport" hidden>取り込みを取り消す</button></div>
+<div class="row" style="margin-bottom:6px"><button id="undoImport" hidden>取り込みを取り消す</button></div>
 <textarea id="all" rows="5" aria-label="歌詞" placeholder="ここに歌詞をまとめて入力・貼り付け"></textarea>
 <p class="hint">歌詞の文字(またはその上)をタップするとコードを置けます。</p>
 </div>
@@ -172,6 +172,8 @@ svg text{stroke:none;font-size:7px}
 #chordSheet .head button{padding:6px 4px;font-size:12px;min-height:0;line-height:1.2}
 #chordSheet .head .btns{flex:none;flex-wrap:nowrap;gap:3px}
 #moveRow{gap:4px}
+#toolRow{flex-wrap:nowrap;gap:5px}
+#toolRow button{flex:1;padding-left:4px;padding-right:4px;font-size:14px;white-space:nowrap}
 #picked{flex:1 1 0;min-width:0;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #modeRow{margin:10px 0 4px}
 #kbShow{display:flex;align-items:baseline;gap:10px;min-height:34px;padding:4px 10px;margin:6px 0;border:1px solid var(--line,#888);border-radius:10px}
