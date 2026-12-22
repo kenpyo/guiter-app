@@ -109,7 +109,7 @@ header button{padding:4px 8px;white-space:nowrap}
   <div class="row"><button id="capoDown" aria-label="カポを下げる">−</button><b id="capoText">カポ 0</b><button id="capoUp" aria-label="カポを上げる">＋</button></div>
 </div>
 <div id="editor">
-<div class="row" style="margin-bottom:6px"><button id="openImport">他のアプリの譜面を貼り付けて取り込む</button><button id="undoImport" hidden>取り込みを取り消す</button></div>
+<div class="row" style="margin-bottom:6px"><button id="openImport">他のアプリの譜面を貼り付けて取り込む</button><button id="openQueue">コード進行を順番に置く</button><button id="undoImport" hidden>取り込みを取り消す</button></div>
 <textarea id="all" rows="5" aria-label="歌詞" placeholder="ここに歌詞をまとめて入力・貼り付け"></textarea>
 <p class="hint">歌詞の文字(またはその上)をタップするとコードを置けます。</p>
 </div>
@@ -191,10 +191,13 @@ button:disabled{opacity:.4}
 /* 自分の押さえ方の入力画面 */
 #voicingEditor{position:fixed;inset:0;z-index:30;box-sizing:border-box;max-width:480px;margin:auto;overflow:auto;overscroll-behavior:contain;background:var(--bg);padding:calc(env(safe-area-inset-top, 0px) + 12px) 12px 40px}
 #voicingEditor[hidden]{display:none}
-#importBox{position:fixed;inset:0;z-index:30;box-sizing:border-box;max-width:480px;margin:auto;overflow:auto;overscroll-behavior:contain;background:var(--bg);padding:calc(env(safe-area-inset-top, 0px) + 12px) 12px 40px}
-#importBox[hidden]{display:none}
-#impText{display:block;box-sizing:border-box;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;font:14px ui-monospace,Menlo,monospace;white-space:pre;overflow:auto}
+#queueBox,#importBox{position:fixed;inset:0;z-index:30;box-sizing:border-box;max-width:480px;margin:auto;overflow:auto;overscroll-behavior:contain;background:var(--bg);padding:calc(env(safe-area-inset-top, 0px) + 12px) 12px 40px}
+#importBox[hidden],#queueBox[hidden]{display:none}
+#queText,#impText{display:block;box-sizing:border-box;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;font:14px ui-monospace,Menlo,monospace;white-space:pre;overflow:auto}
 #impPreview{white-space:pre-wrap;word-break:break-all;font:14px ui-monospace,Menlo,monospace;line-height:1.7;margin:0;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+#queList button{padding:6px 10px;font-weight:700}
+#queList button.on{font-size:20px;padding:6px 16px}
+#queList button.rest{opacity:.75}
 #importBox select{padding:8px;border-radius:8px;font:15px system-ui,sans-serif}
 #voicingEditor input{display:block;box-sizing:border-box;width:100%;margin-top:6px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;font:16px system-ui,sans-serif}
 #vDiagram{display:flex;justify-content:center;margin:8px 0}
@@ -242,6 +245,13 @@ button:disabled{opacity:.4}
   </div>
 </div>
 
+<div id="queueBox" hidden>
+  <div class="row" style="justify-content:space-between"><b>コード進行を順番に置く</b><button id="queClose">閉じる</button></div>
+  <p class="hint">コードを順番に並べて貼り付けてください(例: Am F C G | Am F C G)。始めたら、歌詞の文字をタップするたびに、先頭のコードがそこに置かれて、次のコードに進みます。</p>
+  <textarea id="queText" rows="5" aria-label="コード進行" placeholder="Am F C G | Am F C G" spellcheck="false"></textarea>
+  <p class="hint" id="queSummary"></p>
+  <div class="row"><button id="queGo" class="on">始める</button></div>
+</div>
 <div id="importBox" hidden>
   <div class="row" style="justify-content:space-between"><b>譜面を貼り付けて取り込む</b><button id="impClose">閉じる</button></div>
   <p class="hint">コードが歌詞の上に並んだ形式や、[Am]歌詞 の形式(ChordPro)を貼り付けられます。歌詞はご自身で用意したものを貼ってください。コード名だけの並びも貼れます。</p>
@@ -271,6 +281,11 @@ button:disabled{opacity:.4}
   <p class="hint">カポを外して合わせてください。基準は A=440Hz です。音が出ない場合は、消音モードと音量を確認してください。</p>
 </div>
 
+<div class="sheet" id="queueSheet" hidden>
+  <div class="row" style="justify-content:space-between"><b id="queHead"></b><div class="row"><button id="queBack">1つ戻す</button><button id="queSkip">飛ばす</button><button id="queEnd">終わる</button></div></div>
+  <div class="row" id="queList"></div>
+  <p class="hint">歌詞の文字(またはその上)をタップすると、先頭のコードがそこに置かれます。</p>
+</div>
 <div class="sheet" id="keySheet" hidden>
   <div class="row head"><b>カポ位置を調べる</b><button data-close>閉じる</button></div>
   <h2>1. 曲を流して、一番落ち着く音を選ぶ</h2><div class="row" id="notes"></div>
@@ -519,7 +534,7 @@ const shapeMidi = (root, type, bass) => chordMidi(root, type, bass).map(m => m +
 /* ---------- 譜面の表示 ---------- */
 // 指定したパネルだけを開く
 function show(id){
-  ['chordSheet','keySheet','tuneSheet'].forEach(x => $(x).hidden = x !== id);
+  ['chordSheet','keySheet','tuneSheet','queueSheet'].forEach(x => $(x).hidden = x !== id);
   if (id !== 'tuneSheet') stopTone();
   fitPadding();
 }
@@ -634,7 +649,7 @@ function lineElement(line, n){
     for (const {i, x} of places){
       const c = line.chords[i];
       const active = editing && i === pos;
-      const mark = button('', () => { if (!playing) openChord(n, i); }, 'mark' + (active ? ' cur' : ''));
+      const mark = button('', () => { if (!playing) tapAt(n, i); }, 'mark' + (active ? ' cur' : ''));
       mark.dataset.keep = '1';                     // タップしたら、この位置の編集に切り替える
       mark.setAttribute('aria-label', `${n + 1}行目 ${place(i)}のコードを編集`);
       const name = document.createElement('b'); name.textContent = nameOf(c);
@@ -651,7 +666,7 @@ function lineElement(line, n){
     const track = [];                              // 各マスの幅
     const addCell = (i, w) => {
       const here = editing && i === pos;
-      const b = button(chars[i] || '', () => { if (!playing) openChord(n, i); },
+      const b = button(chars[i] || '', () => { if (!playing) tapAt(n, i); },
         'col' + (here ? ' cur' : '') + (w > 1.01 ? ' wide' : ''));
       b.setAttribute('aria-label', `${n + 1}行目 ${place(i)} ${chars[i] || '空き'}`);
       b.dataset.keep = '1';                        // 空いた所も、パネルを閉じずに位置を切り替える
@@ -1232,6 +1247,55 @@ $('undoImport').onclick = () => {
   status('取り込みを取り消しました');
 };
 
+/* ---------- コード進行を順番に置く ---------- */
+let queue = [], queueLog = [];            // これから置くコード、置いた記録(戻す用)
+// 歌詞の文字をタップしたとき: 順番に置いている間は先頭のコードを置き、それ以外はコードを編集する
+function tapAt(n, i){
+  if ($('queueSheet').hidden) { openChord(n, i); return; }
+  if (!queue.length) return;
+  const c = queue.shift(), prev = song[n].chords[i];
+  song[n].chords[i] = c; queueLog.push({n, i, prev, c});
+  pasted = null; play(shapePitches(shapeOf(c).frets));
+  draw(); touch(); drawQueue();
+}
+function drawQueue(){
+  $('queHead').textContent = queue.length ? `次に置くコード(あと${queue.length}個)` : '最後まで置きました';
+  const shown = queue.slice(0, 12);
+  $('queList').replaceChildren(...shown.map((c, k) => button(nameOf(c), () => {}, k ? 'rest' : 'on')),
+    ...(queue.length > shown.length ? [button('…', () => {}, 'rest')] : []));
+  $('queBack').disabled = !queueLog.length; $('queSkip').disabled = !queue.length;
+  fitPadding();
+}
+// 貼り付けた文字から、コードの並びを読む(区切りの | や - は読み飛ばす)
+function parseProgression(text){
+  const ok = [], bad = [];
+  text.split(/[\s|]+/).filter(t => t && !/^[-–—→%×x0-9.:]+$/.test(t)).forEach(t => {
+    const r = parseChord(t); if (r) ok.push(chordObj(r)); else bad.push(t);
+  });
+  return {ok, bad};
+}
+$('openQueue').onclick = () => { $('queText').value = ''; queDraw(); $('queueBox').hidden = false; };
+$('queClose').onclick = () => $('queueBox').hidden = true;
+function queDraw(){
+  const {ok, bad} = parseProgression($('queText').value);
+  $('queSummary').textContent = !$('queText').value.trim() ? '' : `コード${ok.length}個を読み取りました。` + (bad.length ? `読めなかった: ${[...new Set(bad)].join(' ')}` : '');
+  $('queGo').disabled = !ok.length;
+}
+$('queText').oninput = queDraw;
+$('queGo').onclick = () => {
+  queue = parseProgression($('queText').value).ok; queueLog = [];
+  if (!queue.length) return;
+  $('queueBox').hidden = true; show('queueSheet'); drawQueue(); draw();
+};
+$('queBack').onclick = () => {
+  const r = queueLog.pop(); if (!r) return;
+  if (r.skip) { queue.unshift(r.c); }
+  else { if (r.prev) song[r.n].chords[r.i] = r.prev; else delete song[r.n].chords[r.i]; queue.unshift(r.c); draw(); touch(); }
+  drawQueue();
+};
+$('queSkip').onclick = () => { if (queue.length) queueLog.push({skip:true, c:queue.shift()}); drawQueue(); };
+$('queEnd').onclick = () => { queue = []; queueLog = []; show(''); draw(); };
+
 // 消した後も元に戻せるように、パネルは開いたままにする
 $('del').onclick = () => { delete song[li].chords[pos]; pasted = null; drawChordSheet(); draw(); };
 $('undo').onclick = () => {
@@ -1605,7 +1669,8 @@ $('score').addEventListener('click', () => { if (rec) tapRecord(); else if (play
 /* ---------- パネルの外をタップしたら閉じる ---------- */
 document.addEventListener('click', e => {
   if (!document.querySelector('.sheet:not([hidden])')) return;
-  if (e.target.closest('.sheet, [data-keep], #voicingEditor, #importBox')) return;
+  if (e.target.closest('.sheet, [data-keep], #voicingEditor, #importBox, #queueBox')) return;
+  if (!$('queueSheet').hidden && e.target.closest('#score')) return;     // 順番に置いている間は、歌詞をタップしても閉じない
   // それ以外の場所はパネルを閉じる(押したボタンはそのまま動く)
   show(''); draw();
 }, true);
