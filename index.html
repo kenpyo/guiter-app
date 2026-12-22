@@ -169,10 +169,10 @@ svg text{stroke:none;font-size:7px}
 /* 画面下から出るパネル */
 .sheet{z-index:3;position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:auto;max-height:50vh;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:var(--card);border:1px solid var(--acc);border-radius:16px 16px 0 0;padding:12px 12px 20px}
 .sheet[hidden]{display:none}
-#moveRow button,.head .mini{padding:3px 7px;font-size:12px;min-height:0}
+#chordSheet .head button{padding:6px 4px;font-size:12px;min-height:0;line-height:1.2}
+#chordSheet .head .btns{flex:none;flex-wrap:nowrap;gap:3px}
 #moveRow{gap:4px}
-#picked{flex:0 0 100%;min-height:1.4em;line-height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.head>.row:not(#moveRow){flex-wrap:nowrap}
+#picked{flex:1 1 0;min-width:0;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #modeRow{margin:10px 0 4px}
 #kbShow{display:flex;align-items:baseline;gap:10px;min-height:34px;padding:4px 10px;margin:6px 0;border:1px solid var(--line,#888);border-radius:10px}
 #kbText{font-size:22px;letter-spacing:.5px;min-width:1ch}
@@ -219,7 +219,7 @@ button:disabled{opacity:.4}
 </style>
 
 <div class="sheet" id="chordSheet" hidden>
-  <div class="row head"><b id="picked"></b><div class="row"><button id="modeTap" class="mini">タップ</button><button id="modeKb" class="mini">キーボード</button><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="prev">◀ 前へ</button><button id="next">次へ ▶</button><button id="up">▲ 上へ</button><button id="down">▼ 下へ</button></div></div>
+  <div class="row head"><b id="picked"></b><div class="row btns"><button id="modeTap">タップ</button><button id="modeKb">キーボード</button><button id="undo">元に戻す</button><button id="del">消す</button><button data-close>閉じる</button></div><div class="row" id="moveRow"><button id="prev">◀ 前へ</button><button id="next">次へ ▶</button><button id="up">▲ 上へ</button><button id="down">▼ 下へ</button></div></div>
   <div id="kbBox" hidden>
     <div id="kbShow"><b id="kbText"></b><span id="kbInfo"></span></div>
     <div id="kbKeys"></div>
@@ -928,7 +928,7 @@ function drawChordSheet(){
     }, same ? 'on' : '');
   }));
   $('undo').disabled = JSON.stringify(now) === JSON.stringify(original);
-  $('picked').textContent = now ? '選択中: ' + nameOf(draft) : 'コードを選んでください';
+  $('picked').textContent = now ? nameOf(draft) : '未選択';
   $('addBefore').disabled = $('addAfter').disabled = pos < 0 && !now;
   $('prev').disabled = prevPos() === null;
   $('delSlot').disabled = !removable();
@@ -1010,6 +1010,37 @@ const KB_KEYS = [
 ];
 let kbMode = false, kbText = '', kbFresh = true, kbTyping = false;
 try { kbMode = localStorage.getItem('kbMode') === '1'; } catch (e) {}
+
+// 入力途中の文字として成り立つか(あり得るコード名の先頭になっているか)を調べるための表
+let kbPrefixes = null;
+function kbValid(text){
+  if (!kbPrefixes) {
+    kbPrefixes = new Set(['']);
+    const roots = [], notes = [];
+    for (const l of 'ABCDEFG') for (const a of ['', '#', 'b']) notes.push(l + a);
+    roots.push(...notes);
+    // かっこ付きの書き方も、打てるようにしておく
+    const quals = new Set([...Object.keys(TYPE_ALIAS), '6/9', '7(#9)', '7(b9)', '7(b5)', 'm7(b5)', '7(9)', 'M7(9)']);
+    const add = str => { for (let i = 1; i <= str.length; i++) kbPrefixes.add(str.slice(0, i)); };
+    roots.forEach(r => quals.forEach(q => {
+      add(r + q);
+      if (!q.includes('/')) notes.forEach(b => add(r + q + '/' + b));   // 分数コード
+    }));
+    ['N.C.', 'NC'].forEach(add);
+  }
+  return kbPrefixes.has(text);
+}
+// 末尾の1つ分(sus・add・数字のまとまり・1文字)を除いた文字
+const kbDropLast = t => t.replace(/(N\.C\.|sus|add|dim|aug|\d+|.)$/, '');
+// 押したキーをつなげる。あり得ない続きなら、直前の文字を消して置き換える(A のあとに B → B)
+function kbJoin(text, k){
+  let base = text;
+  for (;;) {
+    if (kbValid(base + k)) return base + k;
+    if (base === '') return text;                  // どうしても成り立たないキーは、何もしない
+    base = kbDropLast(base);
+  }
+}
 // キーを1つ押した
 function kbPress(k){
   if (k === '\x01') { $('prev').click(); return; }
@@ -1021,7 +1052,7 @@ function kbPress(k){
   else {
     // 入力済みのコードを開いた直後に、ルート(A〜G)や N.C. を押したら、新しく打ち直す
     if (kbFresh && (/^[A-G]$/.test(k) || k === 'N.C.')) kbText = '';
-    kbText += k;
+    kbText = kbJoin(kbText, k);
   }
   kbFresh = false;
   const r = parseChord(kbText);
